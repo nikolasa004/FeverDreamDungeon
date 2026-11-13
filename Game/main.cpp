@@ -1,6 +1,8 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
+#include "Game.h"
+
 #include <iostream>
 
 void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mods)
@@ -54,6 +56,9 @@ int main()
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
 	glViewport(0, 0, width, height);
+
+	Game game(20, 20);
+	game.PrintRoom();
 
 	glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
 	glfwSwapInterval(1);
