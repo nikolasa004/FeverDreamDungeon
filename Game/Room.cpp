@@ -25,6 +25,80 @@ Room::Room(int width, int height, Tile& enterDoor, std::vector<Tile>& exitDoors)
 	{
 		m_room[tile.getY()][tile.getX()].setType(TileType::Door);
 	}
+
+	Tile startTop(0, 0, TileType::Wall);
+	bool newWall = false;
+	for (size_t i = 0; i < width; ++i)
+	{
+		if (newWall)
+		{
+			if (m_room[0][i].getType() == TileType::Wall)
+			{
+				startTop = Tile(i, 0, TileType::Wall);
+				newWall = false;
+			}
+		}
+		if (m_room[0][i].getType() == TileType::Door)
+		{
+			m_walls.push_back(Wall(startTop, Tile(i - 1, 0, TileType::Wall), WallType::Horizontal));
+			newWall = true;
+		}
+	}
+	m_walls.push_back(Wall(startTop, Tile(width - 1, 0, TileType::Wall), WallType::Horizontal));
+	Tile startLeft(0, 0, TileType::Wall);
+	for (size_t i = 0; i < height; ++i)
+	{
+		if (newWall)
+		{
+			if (m_room[i][0].getType() == TileType::Wall)
+			{
+				startLeft = Tile(0, i, TileType::Wall);
+				newWall = false;
+			}
+		}
+		if (m_room[i][0].getType() == TileType::Door)
+		{
+			m_walls.push_back(Wall(startLeft, Tile(0, i-1, TileType::Wall), WallType::Vertical));
+			newWall = true;
+		}
+	}
+	m_walls.push_back(Wall(startLeft, Tile(0, height-1, TileType::Wall), WallType::Vertical));
+	Tile startBottom(0, height-1, TileType::Wall);
+	for (size_t i = 0; i < width; ++i)
+	{
+		if (newWall)
+		{
+			if (m_room[height-1][i].getType() == TileType::Wall)
+			{
+				startBottom = Tile(i, height-1, TileType::Wall);
+				newWall = false;
+			}
+		}
+		if (m_room[height-1][i].getType() == TileType::Door)
+		{
+			m_walls.push_back(Wall(startBottom, Tile(i - 1, height-1, TileType::Wall), WallType::Horizontal));
+			newWall = true;
+		}
+	}
+	m_walls.push_back(Wall(startBottom, Tile(width - 1, height-1, TileType::Wall), WallType::Horizontal));
+	Tile startRight(width-1, 0, TileType::Wall);
+	for (size_t i = 0; i < height; ++i)
+	{
+		if (newWall)
+		{
+			if (m_room[i][width-1].getType() == TileType::Wall)
+			{
+				startRight = Tile(width-1, i, TileType::Wall);
+				newWall = false;
+			}
+		}
+		if (m_room[i][width-1].getType() == TileType::Door)
+		{
+			m_walls.push_back(Wall(startRight, Tile(width-1, i - 1, TileType::Wall), WallType::Vertical));
+			newWall = true;
+		}
+	}
+	m_walls.push_back(Wall(startRight, Tile(width-1, height - 1, TileType::Wall), WallType::Vertical));
 }
 
 void Room::PrintRoom()
@@ -33,7 +107,7 @@ void Room::PrintRoom()
 	{
 		for (size_t j = 0; j < m_width; ++j)
 		{
-			switch (m_room[j][i].getType())
+			switch (m_room[i][j].getType())
 			{
 			case TileType::Door:
 				std::cout << "-";

@@ -18,4 +18,19 @@ public:
 	Game(int width, int height);
 	void GenerateRoom(Tile exitDoor);
 	void PrintRoom();
+
+	Tile GetEntranceDoor()
+	{
+		return m_currentRoom.getEntranceDoor();
+	}
+
+	std::vector<Tile> GetExitDoors()
+	{
+		return m_currentRoom.getExitDoors();
+	}
+
+	std::vector<Wall> GetWalls()
+	{
+		return m_currentRoom.getWalls();
+	}
 };

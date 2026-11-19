@@ -51,11 +51,12 @@ void Game::GenerateRoom(Tile exitDoor)
 	while (numDoors != 0)
 	{
 		getDoorPosition(x, y);
-		if (x != exitDoor.getX() && y != exitDoor.getY())
+		if (x == exitDoor.getX() && y == exitDoor.getY())
 		{
-			exitDoors.push_back(Tile(x, y, TileType::Door));
-			--numDoors;
+			continue;
 		}
+		exitDoors.push_back(Tile(x, y, TileType::Door));
+		--numDoors;
 	}
 
 	m_currentRoom = Room(m_width, m_height, exitDoor, exitDoors);

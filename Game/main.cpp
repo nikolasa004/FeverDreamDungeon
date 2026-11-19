@@ -1,9 +1,43 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <iostream>
+
 #include "Game.h"
 
-#include <iostream>
+void drawRect(float x, float y, float rectWidth, float rectHeight, float roomWidth, float roomHeight, GLint offsetLocation, GLint scaleLocation, GLint colorLocation, float r, float g, float b)
+{
+	float scaleX = (2 / roomWidth) * rectWidth;
+	float scaleY = (2 / roomHeight) * rectHeight;
+
+	float offsetX = -1.0f + (2 / roomWidth) * x;
+	float offsetY = 1.0f - (2 / roomHeight) * (y + rectHeight);
+
+	glUniform2f(scaleLocation, scaleX, scaleY);
+	glUniform2f(offsetLocation, offsetX, offsetY);
+	glUniform3f(colorLocation, r, g, b);
+
+	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+}
+
+std::string readShaderFile(std::string fileName)
+{
+	std::ifstream file(fileName);
+
+	if (!file.is_open())
+	{
+		std::cerr << "Error opening the shader file!";
+		return "";
+	}
+
+	std::stringstream buffer;
+	buffer << file.rdbuf();
+
+	return buffer.str();
+}
 
 void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mods)
 {
@@ -57,8 +91,92 @@ int main()
 	glfwGetFramebufferSize(window, &width, &height);
 	glViewport(0, 0, width, height);
 
-	Game game(20, 20);
+	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
+	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+
+	std::string vertexCode = readShaderFile("basic.vert").c_str();
+	std::string fragmentCode = readShaderFile("basic.frag").c_str();
+
+	const char* vertexSource = vertexCode.c_str();
+	const char* fragmentSource = fragmentCode.c_str();
+
+	glShaderSource(vertexShader, 1, &vertexSource, nullptr);
+	glShaderSource(fragmentShader, 1, &fragmentSource, nullptr);
+
+	glCompileShader(vertexShader);
+	GLint success;
+	glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(vertexShader, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+	glCompileShader(fragmentShader);
+	glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(fragmentShader, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+
+	GLuint shaderProgram = glCreateProgram();
+
+	glAttachShader(shaderProgram, vertexShader);
+	glAttachShader(shaderProgram, fragmentShader);
+
+	glLinkProgram(shaderProgram);
+
+	glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetProgramInfoLog(shaderProgram, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+
+	glDeleteShader(vertexShader);
+	glDeleteShader(fragmentShader);
+
+	GLint offsetLocation = glGetUniformLocation(shaderProgram, "uOffset");
+	GLint scaleLocation = glGetUniformLocation(shaderProgram, "uScale");
+	GLint colorLocation = glGetUniformLocation(shaderProgram, "uColor");
+
+	float roomWidth=32;
+	float roomHeight=18;
+	Game game(roomWidth, roomHeight);
 	game.PrintRoom();
+
+	float vertices[] =
+	{
+		0.0, 0.0,
+		1.0, 0.0,
+		1.0, 1.0,
+		0.0, 1.0
+	};
+
+	unsigned int indices[] =
+	{
+		0, 1, 2,
+		2, 3, 0
+	};
+
+	GLuint VBO, VAO, EBO;
+	glGenVertexArrays(1, &VAO);
+	glGenBuffers(1, &VBO);
+	glGenBuffers(1, &EBO);
+
+	glBindVertexArray(VAO);
+	glBindBuffer(GL_ARRAY_BUFFER, VBO);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
+	glEnableVertexAttribArray(0);
+
+	glBindVertexArray(0);
 
 	glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
 	glfwSwapInterval(1);
@@ -66,10 +184,39 @@ int main()
 	{
 		glClear(GL_COLOR_BUFFER_BIT);
 
+		glUseProgram(shaderProgram);
+		glBindVertexArray(VAO);
+
+		drawRect(0, 0, roomWidth, roomHeight, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.5f, 0.5f, 0.5f);
+		drawRect(game.GetEntranceDoor().getX(), game.GetEntranceDoor().getY(), 1, 1, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 1.0f, 0.0f, 0.0f);
+		for (Tile& door : game.GetExitDoors())
+		{
+			drawRect(door.getX(), door.getY(), 1, 1, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.55f, 0.3f, 0.1f);
+		}
+		for (Wall& wall : game.GetWalls())
+		{
+			float width, height;
+			if (wall.getWallType() == WallType::Horizontal)
+			{
+				height = 1;
+				width = wall.getEndTile().getX() - wall.getStartTile().getX() + 1;
+			}
+			else
+			{
+				height = wall.getEndTile().getY() - wall.getStartTile().getY() + 1;
+				width = 1;
+			}
+			drawRect(wall.getStartTile().getX(), wall.getStartTile().getY(), width, height, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.25f, 0.25f, 0.25f);
+		}
+
 		glfwSwapBuffers(window);
 		glfwPollEvents();
 	}
 
+	glDeleteVertexArrays(1, &VAO);
+	glDeleteBuffers(1, &VBO);
+	glDeleteBuffers(1, &EBO);
+	glDeleteProgram(shaderProgram);
 	glfwDestroyWindow(window);
 	glfwTerminate();
 
