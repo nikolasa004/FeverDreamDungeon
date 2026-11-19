@@ -25,13 +25,18 @@ public:
 		return m_enterDoor;
 	}
 
-	std::vector<Tile> getExitDoors()
+	std::vector<Tile>& getExitDoors()
 	{
 		return m_exitDoors;
 	}
 
-	std::vector<Wall> getWalls()
+	std::vector<Wall>& getWalls()
 	{
 		return m_walls;
+	}
+
+	std::vector<Tile>& operator[](size_t row)
+	{
+		return m_room[row];
 	}
 };

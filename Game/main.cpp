@@ -5,6 +5,7 @@
 #include <sstream>
 #include <string>
 #include <iostream>
+#include <cmath>
 
 #include "Game.h"
 
@@ -180,8 +181,11 @@ int main()
 
 	glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
 	glfwSwapInterval(1);
+	double lastTime = glfwGetTime();
 	while (!glfwWindowShouldClose(window))
 	{
+		glfwPollEvents();
+
 		glClear(GL_COLOR_BUFFER_BIT);
 
 		glUseProgram(shaderProgram);
@@ -208,9 +212,51 @@ int main()
 			}
 			drawRect(wall.getStartTile().getX(), wall.getStartTile().getY(), width, height, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.25f, 0.25f, 0.25f);
 		}
+		drawRect(game.getPlayer().getX()-game.getPlayer().getSize()/2, game.getPlayer().getY() - game.getPlayer().getSize() / 2, game.getPlayer().getSize(), game.getPlayer().getSize(), roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.0f, 0.0f, 1.0f);
+
+		float dx = 0.0f;
+		float dy = 0.0f;
+		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
+		{
+			dy -= 1.0f;
+		}
+		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+		{
+			dy += 1.0f;
+		}
+		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+		{
+			dx -= 1.0f;
+		}
+		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+		{
+			dx += 1.0f;
+		}
+
+		float speed=4.0f;
+		if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+		{
+			speed *= 1.5f;
+		}
+		game.SetSpeed(speed);
+
+		float length = std::sqrt(dx * dx + dy * dy);
+		if (length > 0.0f)
+		{
+			dx /= length;
+			dy /= length;
+		}
+
+		double currentTime = glfwGetTime();
+		float deltaTime = static_cast<float>(currentTime - lastTime);
+		lastTime = currentTime;
+
+		float newX = game.getPlayer().getX() + dx * game.getPlayer().getSpeed() * deltaTime;
+		float newY = game.getPlayer().getY() + dy * game.getPlayer().getSpeed() * deltaTime;
+		game.PlayerCollision(newX, newY);
+		game.getPlayer().Move(newX, newY);	
 
 		glfwSwapBuffers(window);
-		glfwPollEvents();
 	}
 
 	glDeleteVertexArrays(1, &VAO);
