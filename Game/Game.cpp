@@ -40,7 +40,9 @@ void Game::getDoorPosition(int& x, int& y)
 
 void Game::generateRoom(Tile exitDoor)
 {
-	int x, y, side;
+	m_collectedKey = false;
+
+	int x, y;
 	if (exitDoor.getX() == 0 && exitDoor.getY() == 0)
 	{
 		getDoorPosition(x, y);
@@ -60,7 +62,52 @@ void Game::generateRoom(Tile exitDoor)
 		--numDoors;
 	}
 
+	m_exitDoors.clear();
+	for (Tile& exitDoor : exitDoors)
+	{
+		float rotation;
+		if (exitDoor.getX() == 0)
+		{
+			rotation = std::atan2(1, 0);
+		}
+		else if (exitDoor.getX() == m_width - 1)
+		{
+			rotation = std::atan2(-1, 0);
+		}
+		else if (exitDoor.getY() == 0)
+		{
+			rotation = std::atan2(0, 1);
+		}
+		else
+		{
+			rotation = std::atan2(0, -1);
+		}
+		m_exitDoors.push_back(ExitDoor(exitDoor.getX(), exitDoor.getY(), rotation));
+	}
+
 	m_currentRoom = Room(m_width, m_height, exitDoor, exitDoors);
+
+	if (exitDoor.getX() == 0)
+	{
+		x = getRndInt(m_width / 2, m_width - 2);
+		y = getRndInt(1, m_height - 2);
+	}
+	else if (exitDoor.getX() == m_width-1)
+	{
+		x = getRndInt(1, m_width / 2);
+		y = getRndInt(1, m_height - 2);
+	}
+	else if (exitDoor.getY() == 0)
+	{
+		x = getRndInt(1, m_width - 2);
+		y = getRndInt(m_height / 2, m_height - 2);
+	}
+	else
+	{
+		x = getRndInt(1, m_width - 2);
+		y = getRndInt(1, m_height / 2);
+	}
+	m_key = Key(x, y);
 
 	generateTextures();
 }
@@ -104,13 +151,16 @@ void Game::generateTextures()
 	default:
 		break;
 	}
+	m_currentPalette = paletteKey;
 
 	m_floorTexture = Image(m_width * 32, m_height * 32);
 	
 	int floorType = getRndInt(1, 2);
 	std::string floorTypeKey = "floor" + std::to_string(floorType);
+	std::string floorKeyTypeKey = "dot" + std::to_string(floorType);
 
 	Image& floorSource = m_tileLibrary[paletteKey][floorTypeKey];
+	Image& floorKeySource = m_tileLibrary[paletteKey][floorKeyTypeKey];
 
 	for (size_t i = 0; i < m_height; ++i)
 	{
@@ -119,6 +169,7 @@ void Game::generateTextures()
 			m_tileLibrary.blit(floorSource, m_floorTexture, j * 32, i * 32);
 		}
 	}
+	m_tileLibrary.blit(floorKeySource, m_floorTexture, m_key.getX() * 32, m_key.getY() * 32);
 
 	m_doorTexture = m_tileLibrary[paletteKey]["grid"];
 
@@ -195,21 +246,26 @@ void Game::setPlayer()
 	Tile enterDoor = m_currentRoom.getEntranceDoor();
 	float size = 0.6f;
 	float speed = 4.0f;
+	float rotation = 0.0f;
 	if (enterDoor.getX() == 0)
 	{
-		m_player = Player(1.5f, enterDoor.getY() + 0.5f, size, speed);
+		rotation = std::atan2(0, 1);
+		m_player = Player(1.5f, enterDoor.getY() + 0.5f, size, speed, rotation);
 	}
 	else if (enterDoor.getX() == m_width - 1)
 	{
-		m_player = Player(m_width - 1.5f, enterDoor.getY() + 0.5f, size, speed);
+		rotation = std::atan2(0, -1);
+		m_player = Player(m_width - 1.5f, enterDoor.getY() + 0.5f, size, speed, rotation);
 	}
 	else if (enterDoor.getY() == 0)
 	{
-		m_player = Player(enterDoor.getX() + 0.5f, 1.5f, size, speed);
+		rotation = std::atan2(-1, 0);
+		m_player = Player(enterDoor.getX() + 0.5f, 1.5f, size, speed, rotation);
 	}
 	else
 	{
-		m_player = Player(enterDoor.getX() + 0.5f, m_height - 1.5f, size, speed);
+		rotation = std::atan2(1, 0);
+		m_player = Player(enterDoor.getX() + 0.5f, m_height - 1.5f, size, speed, rotation);
 	}
 }
 
@@ -223,22 +279,22 @@ bool Game::PlayerCollision(float& newX, float& newY)
 	bool exited = false;
 	if (newX - m_player.getSize() / 2 < 0)
 	{
-		generateRoom(Tile(0, std::floor(m_player.getY()), TileType::Door));
+		generateRoom(Tile(m_width-1, std::floor(m_player.getY()), TileType::Door));
 		exited = true;
 	}
 	else if (newY - m_player.getSize() / 2 < 0)
 	{
-		generateRoom(Tile(std::floor(m_player.getX()), 0, TileType::Door));
+		generateRoom(Tile(std::floor(m_player.getX()), m_height-1, TileType::Door));
 		exited = true;
 	}
 	else if (newX + m_player.getSize() / 2 >m_width)
 	{
-		generateRoom(Tile(m_width-1, std::floor(m_player.getY()), TileType::Door));
+		generateRoom(Tile(0, std::floor(m_player.getY()), TileType::Door));
 		exited = true;
 	}
 	else if (newY + m_player.getSize() / 2 >m_height)
 	{
-		generateRoom(Tile(std::floor(m_player.getX()), m_height-1, TileType::Door));
+		generateRoom(Tile(std::floor(m_player.getX()), 0, TileType::Door));
 		exited = true;
 	}
 	if (exited)
@@ -259,9 +315,19 @@ bool Game::PlayerCollision(float& newX, float& newY)
 			x = std::floor(newX + m_player.getSize() / 2);
 		}
 
-		if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || (std::floor(m_player.getY()) == m_currentRoom.getEntranceDoor().getY() && x == m_currentRoom.getEntranceDoor().getX()))
+		if (m_collectedKey)
 		{
-			newX = m_player.getX();;
+			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || (std::floor(m_player.getY()) == m_currentRoom.getEntranceDoor().getY() && x == m_currentRoom.getEntranceDoor().getX()))
+			{
+				newX = m_player.getX();;
+			}
+		}
+		else
+		{
+			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || m_currentRoom[m_player.getY()][x].getType() == TileType::Door)
+			{
+				newX = m_player.getX();;
+			}
 		}
 	}
 
@@ -277,10 +343,85 @@ bool Game::PlayerCollision(float& newX, float& newY)
 			y = std::floor(newY + m_player.getSize() / 2);
 		}
 
-		if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || (y == m_currentRoom.getEntranceDoor().getY() && std::floor(m_player.getX()) == m_currentRoom.getEntranceDoor().getX()))
+		if (m_collectedKey)
 		{
-			newY = m_player.getY();
+			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || (y == m_currentRoom.getEntranceDoor().getY() && std::floor(m_player.getX()) == m_currentRoom.getEntranceDoor().getX()))
+			{
+				newY = m_player.getY();
+			}
 		}
+		else
+		{
+			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || m_currentRoom[y][m_player.getX()].getType() == TileType::Door)
+			{
+				newY = m_player.getY();
+			}
+		}
+	}
+
+	return false;
+}
+
+const Image& Game::getPlayerFrame(AnimationState state, int frame) const
+{
+	std::string animationName;
+	switch (state)
+	{
+	case AnimationState::Idle:
+		animationName = "idle";
+		break;
+	case AnimationState::Walk:
+		animationName = "walk";
+		break;
+	case AnimationState::Run:
+		animationName = "run";
+		break;
+	case AnimationState::Grab:
+		animationName = "grab";
+		break;
+	case AnimationState::Attack:
+		animationName = "shoot";
+		break;
+	default:
+		break;
+	}
+
+	std::string fileName = animationName + std::to_string(frame + 1);
+
+	return m_tileLibrary.getTile(animationName, fileName);
+}
+
+const Image& Game::getKeyFrame(int frame) const
+{
+	return m_tileLibrary.getTile("key", "key" + std::to_string(frame + 1));
+}
+
+const Image& Game::getExitDoorFrame(AnimationState state, int frame) const
+{
+	switch (state)
+	{
+	case AnimationState::Idle:
+		return m_tileLibrary.getTile(m_currentPalette, "grid5");
+	case AnimationState::Run:
+		return m_tileLibrary.getTile(m_currentPalette, "grid");
+	case AnimationState::Grab:
+		return m_tileLibrary.getTile(m_currentPalette, "grid" + std::to_string(frame + 1));
+	default:
+		break;
+	}
+}
+
+bool Game::CollectKey()
+{
+	float radius = m_player.getSize();
+	float dx = m_player.getX() - (m_key.getX() + 0.5f);
+	float dy = m_player.getY() - m_key.getY();
+	
+	if (dx * dx + dy * dy <= radius * radius)
+	{
+		m_collectedKey = true;
+
+		return true;
 	}
 
 	return false;
