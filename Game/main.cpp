@@ -48,6 +48,28 @@ void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int
 	}
 }
 
+GLuint uploadTexture(const Image& image)
+{
+	GLuint texture;
+
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	return texture;
+}
+
 int main()
 {
 	if (!glfwInit())
@@ -143,6 +165,8 @@ int main()
 	GLint offsetLocation = glGetUniformLocation(shaderProgram, "uOffset");
 	GLint scaleLocation = glGetUniformLocation(shaderProgram, "uScale");
 	GLint colorLocation = glGetUniformLocation(shaderProgram, "uColor");
+	GLint textureLocation = glGetUniformLocation(shaderProgram, "uTex");
+	GLint useTextureLocation = glGetUniformLocation(shaderProgram, "uUseTexture");
 
 	float roomWidth=32;
 	float roomHeight=18;
@@ -151,10 +175,10 @@ int main()
 
 	float vertices[] =
 	{
-		0.0, 0.0,
-		1.0, 0.0,
-		1.0, 1.0,
-		0.0, 1.0
+		0.0, 0.0,	0.0f, 1.0f,
+		1.0, 0.0,	1.0f, 1.0f,
+		1.0, 1.0,	1.0f, 0.0f,
+		0.0, 1.0,	0.0f, 0.0f
 	};
 
 	unsigned int indices[] =
@@ -174,10 +198,20 @@ int main()
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
 	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
 
-	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
 	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2*sizeof(float)));
+	glEnableVertexAttribArray(1);
 
 	glBindVertexArray(0);
+
+	GLuint floorTexture = uploadTexture(game.getFloorTexture());
+	GLuint doorTexture = uploadTexture(game.getDoorTexture());
+	std::vector<GLuint> wallTextures;
+	for (size_t i = 0; i < game.getWalls().size(); i++)
+	{
+		wallTextures.push_back(uploadTexture(game.getWallTextures()[i]));
+	}
 
 	glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
 	glfwSwapInterval(1);
@@ -191,14 +225,19 @@ int main()
 		glUseProgram(shaderProgram);
 		glBindVertexArray(VAO);
 
+		glUniform1i(textureLocation, 0);
+		glActiveTexture(GL_TEXTURE0);
+		glUniform1i(useTextureLocation, 1);
+
+		glBindTexture(GL_TEXTURE_2D, floorTexture);
 		drawRect(0, 0, roomWidth, roomHeight, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.5f, 0.5f, 0.5f);
-		drawRect(game.GetEntranceDoor().getX(), game.GetEntranceDoor().getY(), 1, 1, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 1.0f, 0.0f, 0.0f);
-		for (Tile& door : game.GetExitDoors())
+
+		glBindTexture(GL_TEXTURE_2D, doorTexture);
+		drawRect(game.getEntranceDoor().getX(), game.getEntranceDoor().getY(), 1, 1, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 1.0f, 0.0f, 0.0f);
+
+		for (size_t i = 0; i < game.getWalls().size(); ++i)
 		{
-			drawRect(door.getX(), door.getY(), 1, 1, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.55f, 0.3f, 0.1f);
-		}
-		for (Wall& wall : game.GetWalls())
-		{
+			Wall& wall = game.getWalls()[i];
 			float width, height;
 			if (wall.getWallType() == WallType::Horizontal)
 			{
@@ -210,8 +249,11 @@ int main()
 				height = wall.getEndTile().getY() - wall.getStartTile().getY() + 1;
 				width = 1;
 			}
+			glBindTexture(GL_TEXTURE_2D, wallTextures[i]);
 			drawRect(wall.getStartTile().getX(), wall.getStartTile().getY(), width, height, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.25f, 0.25f, 0.25f);
 		}
+
+		glUniform1i(useTextureLocation, 0);
 		drawRect(game.getPlayer().getX()-game.getPlayer().getSize()/2, game.getPlayer().getY() - game.getPlayer().getSize() / 2, game.getPlayer().getSize(), game.getPlayer().getSize(), roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.0f, 0.0f, 1.0f);
 
 		float dx = 0.0f;
@@ -238,7 +280,7 @@ int main()
 		{
 			speed *= 1.5f;
 		}
-		game.SetSpeed(speed);
+		game.setSpeed(speed);
 
 		float length = std::sqrt(dx * dx + dy * dy);
 		if (length > 0.0f)
@@ -253,12 +295,33 @@ int main()
 
 		float newX = game.getPlayer().getX() + dx * game.getPlayer().getSpeed() * deltaTime;
 		float newY = game.getPlayer().getY() + dy * game.getPlayer().getSpeed() * deltaTime;
-		game.PlayerCollision(newX, newY);
-		game.getPlayer().Move(newX, newY);	
+		bool exited = game.PlayerCollision(newX, newY);
+		if (exited)
+		{
+			glDeleteTextures(1, &floorTexture);
+			glDeleteTextures(1, &doorTexture);
+
+			glDeleteTextures(static_cast<GLsizei>(wallTextures.size()), wallTextures.data());
+
+			floorTexture = uploadTexture(game.getFloorTexture());
+			doorTexture = uploadTexture(game.getDoorTexture());
+			wallTextures.clear();
+			for (size_t i = 0; i < game.getWalls().size(); i++)
+			{
+				wallTextures.push_back(uploadTexture(game.getWallTextures()[i]));
+			}
+		}
+		else
+		{
+			game.getPlayer().Move(newX, newY);
+		}
 
 		glfwSwapBuffers(window);
 	}
 
+	glDeleteTextures(1, &floorTexture);
+	glDeleteTextures(1, &doorTexture);
+	glDeleteTextures(static_cast<GLsizei>(wallTextures.size()), wallTextures.data());
 	glDeleteVertexArrays(1, &VAO);
 	glDeleteBuffers(1, &VBO);
 	glDeleteBuffers(1, &EBO);
