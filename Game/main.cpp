@@ -27,6 +27,60 @@ void drawRect(float x, float y, float rectWidth, float rectHeight, float roomWid
 	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 }
 
+void drawPixelText(const std::string& text, float centerX, float y, float pixelSize, float roomWidth, float roomHeight, GLint offsetLocation, GLint scaleLocation, GLint colorLocation)
+{
+	static const std::unordered_map<char, std::array<const char*, 7>> font = {
+		{ 'A',{ "01110","10001","10001","11111","10001","10001","10001" } },
+		{ 'D',{ "11110","10001","10001","10001","10001","10001","11110" } },
+		{ 'E',{ "11111","10000","10000","11110","10000","10000","11111" } },
+		{ 'G',{ "01111","10000","10000","10111","10001","10001","01111" } },
+		{ 'I',{ "11111","00100","00100","00100","00100","00100","11111" } },
+		{ 'L',{ "10000","10000","10000","10000","10000","10000","11111" } },
+		{ 'M',{ "10001","11011","10101","10101","10001","10001","10001" } },
+		{ 'N',{ "10001","11001","10101","10011","10001","10001","10001" } },
+		{ 'O',{ "01110","10001","10001","10001","10001","10001","01110" } },
+		{ 'R',{ "11110","10001","10001","11110","10100","10010","10001" } },
+		{ 'U',{ "10001","10001","10001","10001","10001","10001","01110" } },
+		{ 'V',{ "10001","10001","10001","10001","10001","01010","00100" } },
+		{ 'Y',{ "10001","10001","01010","00100","00100","00100","00100" } },
+
+		{ '0',{ "01110","10001","10011","10101","11001","10001","01110" } },
+		{ '1',{ "00100","01100","00100","00100","00100","00100","01110" } },
+		{ '2',{ "01110","10001","00001","00010","00100","01000","11111" } },
+		{ '3',{ "11110","00001","00001","01110","00001","00001","11110" } },
+		{ '4',{ "00010","00110","01010","10010","11111","00010","00010" } },
+		{ '5',{ "11111","10000","10000","11110","00001","00001","11110" } },
+		{ '6',{ "01110","10000","10000","11110","10001","10001","01110" } },
+		{ '7',{ "11111","00001","00010","00100","01000","01000","01000" } },
+		{ '8',{ "01110","10001","10001","01110","10001","10001","01110" } },
+		{ '9',{ "01110","10001","10001","01111","00001","00001","01110" } }
+	};
+
+	float textWidth = (text.size() * 6 - 1) * pixelSize;
+	float startX = centerX - textWidth / 2.0f;
+
+	for (size_t i = 0; i < text.size(); ++i)
+	{
+		auto it = font.find(text[i]);
+
+		if (it == font.end())
+		{
+			continue;
+		}
+
+		for (int row = 0; row < 7; ++row)
+		{
+			for (int col = 0; col < 5; ++col)
+			{
+				if (it->second[row][col] == '1')
+				{
+					drawRect(startX + (i * 6 + col) * pixelSize, y + row * pixelSize, pixelSize, pixelSize, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 1.0f, 0.0f, 0.0f);
+				}
+			}
+		}
+	}
+}
+
 std::string readShaderFile(std::string fileName)
 {
 	std::ifstream file(fileName);
@@ -79,6 +133,7 @@ int main()
 	AudioSource shot(audio, "resources/audio/shot.wav");
 	AudioSource key(audio, "resources/audio/key.wav");
 	AudioSource gate(audio, "resources/audio/gate.wav");
+	AudioSource scream(audio, "resources/audio/scream.wav");
 
 	if (!glfwInit())
 	{
@@ -310,9 +365,41 @@ int main()
 	float shotCooldown = 0.0f;
 	const float shotInterval = 0.4f;
 	float renderSize;
+	bool gameOver = false;
+	bool screamPlayed = false;
+	double gameOverTime = 0.0;
 	while (!glfwWindowShouldClose(window))
 	{
 		glfwPollEvents();
+
+		if (gameOver)
+		{
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT);
+
+			if (glfwGetTime() - gameOverTime >= 2.0)
+			{
+				if (!screamPlayed)
+				{
+					scream.play();
+					screamPlayed = true;
+				}
+
+				glUseProgram(shaderProgram);
+				glBindVertexArray(VAO);
+
+				glUniform2f(roomSizeLocation, roomWidth, roomHeight);
+				glUniform1f(rotationLocation, 0.0f);
+				glUniform1i(useTextureLocation, 0);
+
+				drawPixelText("GAME OVER", roomWidth / 2.0f, 6.5f, 0.22f, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation);
+				std::string message = "YOU DIED ON LEVEL " + std::to_string(game.getLevel() + 1);
+				drawPixelText(message, roomWidth / 2.0f, 10.0f, 0.12f, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation);
+			}
+
+			glfwSwapBuffers(window);
+			continue;
+		}
 
 		glClear(GL_COLOR_BUFFER_BIT);
 
@@ -438,8 +525,13 @@ int main()
 		game.UpdateEnemies(deltaTime);
 		if (game.getPlayer().getHealth() <= 0)
 		{
-			std::cout << "\nYou have died on the level number:" << std::to_string(game.getLevel() + 1) << "!\n";
-			glfwSetWindowShouldClose(window, true);
+			gameOver = true;
+			gameOverTime = glfwGetTime();
+
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT);
+
+			glfwSwapBuffers(window);
 			continue;
 		}
 		game.UpdateBullets(deltaTime);
