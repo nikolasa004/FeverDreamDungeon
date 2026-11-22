@@ -120,15 +120,23 @@ int main()
 
 	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
 	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+	GLuint vertexShaderLight = glCreateShader(GL_VERTEX_SHADER);
+	GLuint fragmentShaderLight = glCreateShader(GL_FRAGMENT_SHADER);
 
 	std::string vertexCode = readShaderFile("basic.vert").c_str();
 	std::string fragmentCode = readShaderFile("basic.frag").c_str();
+	std::string vertexCodeLight = readShaderFile("light.vert").c_str();
+	std::string fragmentCodeLight = readShaderFile("light.frag").c_str();
 
 	const char* vertexSource = vertexCode.c_str();
 	const char* fragmentSource = fragmentCode.c_str();
+	const char* vertexSourceLight = vertexCodeLight.c_str();
+	const char* fragmentSourceLight = fragmentCodeLight.c_str();
 
 	glShaderSource(vertexShader, 1, &vertexSource, nullptr);
 	glShaderSource(fragmentShader, 1, &fragmentSource, nullptr);
+	glShaderSource(vertexShaderLight, 1, &vertexSourceLight, nullptr);
+	glShaderSource(fragmentShaderLight, 1, &fragmentSourceLight, nullptr);
 
 	glCompileShader(vertexShader);
 	GLint success;
@@ -147,14 +155,32 @@ int main()
 		glGetShaderInfoLog(fragmentShader, 1024, nullptr, infoLog);
 		std::cerr << infoLog << std::endl;
 	}
+	glCompileShader(vertexShaderLight);
+	glGetShaderiv(vertexShaderLight, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(vertexShaderLight, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+	glCompileShader(fragmentShaderLight);
+	glGetShaderiv(fragmentShaderLight, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(fragmentShaderLight, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
 
 	GLuint shaderProgram = glCreateProgram();
+	GLuint shaderProgramLight = glCreateProgram();
 
 	glAttachShader(shaderProgram, vertexShader);
 	glAttachShader(shaderProgram, fragmentShader);
+	glAttachShader(shaderProgramLight, vertexShaderLight);
+	glAttachShader(shaderProgramLight, fragmentShaderLight);
 
 	glLinkProgram(shaderProgram);
-
 	glGetProgramiv(shaderProgram, GL_LINK_STATUS, &success);
 	if (success == GL_FALSE)
 	{
@@ -162,9 +188,19 @@ int main()
 		glGetProgramInfoLog(shaderProgram, 1024, nullptr, infoLog);
 		std::cerr << infoLog << std::endl;
 	}
-
 	glDeleteShader(vertexShader);
 	glDeleteShader(fragmentShader);
+
+	glLinkProgram(shaderProgramLight);
+	glGetProgramiv(shaderProgramLight, GL_LINK_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetProgramInfoLog(shaderProgramLight, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+	glDeleteShader(vertexShaderLight);
+	glDeleteShader(fragmentShaderLight);
 
 	GLint offsetLocation = glGetUniformLocation(shaderProgram, "uOffset");
 	GLint scaleLocation = glGetUniformLocation(shaderProgram, "uScale");
@@ -173,6 +209,14 @@ int main()
 	GLint useTextureLocation = glGetUniformLocation(shaderProgram, "uUseTexture");
 	GLint rotationLocation = glGetUniformLocation(shaderProgram, "uRotation");
 	GLint roomSizeLocation = glGetUniformLocation(shaderProgram, "uRoomSize");
+
+	GLint lightOffsetLocation = glGetUniformLocation(shaderProgramLight, "uOffset");
+	GLint lightScaleLocation = glGetUniformLocation(shaderProgramLight, "uScale");
+	GLint lightPlayerPosLocation = glGetUniformLocation(shaderProgramLight, "uPlayerPos");
+	GLint lightRoomSizeLocation = glGetUniformLocation(shaderProgramLight, "uRoomSize");
+	GLint lightInnerRadiusLocation = glGetUniformLocation(shaderProgramLight, "uInnerRadius");
+	GLint lightOuterRadiusLocation = glGetUniformLocation(shaderProgramLight, "uOuterRadius");
+	GLint lightTimeLocation = glGetUniformLocation(shaderProgramLight, "uTime");
 
 	float roomWidth=32;
 	float roomHeight=18;
@@ -381,6 +425,12 @@ int main()
 		}
 
 		game.UpdateEnemies(deltaTime);
+		if (game.getPlayer().getHealth() <= 0)
+		{
+			std::cout << "\nYou have died on the level number:" << std::to_string(game.getLevel() + 1) << "!\n";
+			glfwSetWindowShouldClose(window, true);
+			continue;
+		}
 		game.UpdateBullets(deltaTime);
 
 		bool moving = (dx != 0 || dy != 0);
@@ -512,6 +562,20 @@ int main()
 		}
 
 		glUniform1f(rotationLocation, 0.0f);
+
+		glUseProgram(shaderProgramLight);
+		glBindVertexArray(VAO);
+
+		glUniform2f(lightOffsetLocation, -1.0f, -1.0f);
+		glUniform2f(lightScaleLocation, 2.0f, 2.0f);
+
+		glUniform2f(lightPlayerPosLocation, game.getPlayer().getX(), game.getPlayer().getY());
+		glUniform2f(lightRoomSizeLocation, roomWidth, roomHeight);
+		glUniform1f(lightInnerRadiusLocation, 2.5f);
+		glUniform1f(lightOuterRadiusLocation, 6.0f);
+		glUniform1f(lightTimeLocation, static_cast<float>(glfwGetTime()));
+
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 
 		glfwSwapBuffers(window);
 	}

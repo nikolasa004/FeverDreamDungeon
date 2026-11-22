@@ -51,6 +51,10 @@ public:
 	bool CollectKey();
 	void Shoot();
 
+	int getLevel()
+	{
+		return m_level;
+	}
 	Tile getEntranceDoor()
 	{
 		return m_currentRoom.getEntranceDoor();

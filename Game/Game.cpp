@@ -579,7 +579,6 @@ void Game::UpdateEnemies(float deltaTime)
 				if (distance < enemy.getSize()*2)
 				{
 					m_player.Damage(enemy.getAttack());
-					std::cout << m_player.getHealth();
 				}
 			}
 

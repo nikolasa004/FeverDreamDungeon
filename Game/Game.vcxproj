@@ -143,6 +143,8 @@
   <ItemGroup>
     <None Include="basic.frag" />
     <None Include="basic.vert" />
+    <None Include="light.frag" />
+    <None Include="light.vert" />
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
