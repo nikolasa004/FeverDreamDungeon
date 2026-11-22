@@ -1,18 +1,21 @@
 #pragma once
 
+#include <array>
+
 enum class AnimationState
 {
 	Idle,
 	Walk,
 	Run,
 	Grab,
-	Attack
+	Attack,
+	Death
 };
 
 class Animator
 {
 private:
-	int m_frameCount = 5;
+	std::array<int, 6> m_frameCounts = { 5, 5, 5, 5, 5, 5 };
 	int m_currentFrame = 0;
 	float m_elapsedTime = 0.0f;
 	AnimationState m_state = AnimationState::Idle;
@@ -29,13 +32,22 @@ private:
 			return 0.1f;
 		case AnimationState::Grab:
 			return 0.1f;
+		case AnimationState::Attack:
+			return 0.1f;
+		case AnimationState::Death:
+			return 0.15f;
 		default:
 			return 0.15f;
 		}
 	}
 public:
 	Animator() = default;
-	Animator(int frameCount) : m_frameCount(frameCount){}
+	Animator(int frameCount) : m_frameCounts(frameCount)
+	{
+		m_frameCounts.fill(frameCount);
+	}
+	Animator(std::array<int, 6> frameCounts) : m_frameCounts(frameCounts) {};
+
 	void update(AnimationState state, float deltaTime);
 
 	AnimationState getState() const

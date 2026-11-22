@@ -5,16 +5,18 @@
 class Player
 {
 private:
-	float m_x;
-	float m_y;
-	float m_size;
-	float m_speed;
-	float m_rotation=0.0f;
+	float m_x = 0;
+	float m_y = 0;
+	int m_attack = 0;
+	int m_health = 0;
+	float m_size = 0;
+	float m_speed = 0;
+	float m_rotation = 0.0f;
 	Animator m_animator;
 
 public:
-	Player() : m_x(0), m_y(0), m_size(0), m_speed(0) {};
-	Player(float x, float y, float size, float speed, float rotation) : m_x(x), m_y(y), m_size(size), m_speed(speed), m_rotation(rotation) {};
+	Player() = default;
+	Player(float x, float y, int attack, int health, float size, float speed, float rotation) : m_x(x), m_y(y), m_attack(attack), m_health(health), m_size(size), m_speed(speed), m_rotation(rotation) {};
 
 	float getX()
 	{
@@ -23,6 +25,14 @@ public:
 	float getY()
 	{
 		return m_y;
+	}
+	int getAttack()
+	{
+		return m_attack;
+	}
+	int getHealth()
+	{
+		return m_health;
 	}
 	float getSize()
 	{
@@ -58,5 +68,9 @@ public:
 	{
 		m_x = newX;
 		m_y = newY;
+	}
+	void Damage(int amount)
+	{
+		m_health -= amount;
 	}
 };

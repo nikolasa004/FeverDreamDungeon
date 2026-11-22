@@ -4,6 +4,7 @@ Game::Game(int width, int height) : m_width(width), m_height(height), m_rnd(std:
 {
 	generateRoom(Tile());
 	setPlayer();
+	setEnemies();
 }
 
 int Game::getRndInt(int min, int max)
@@ -244,28 +245,67 @@ void Game::generateTextures()
 void Game::setPlayer()
 {
 	Tile enterDoor = m_currentRoom.getEntranceDoor();
+	int attack = 10;
+	int health = 100;
 	float size = 0.6f;
 	float speed = 4.0f;
 	float rotation = 0.0f;
 	if (enterDoor.getX() == 0)
 	{
 		rotation = std::atan2(0, 1);
-		m_player = Player(1.5f, enterDoor.getY() + 0.5f, size, speed, rotation);
+		m_player = Player(1.5f, enterDoor.getY() + 0.5f, attack, health, size, speed, rotation);
 	}
 	else if (enterDoor.getX() == m_width - 1)
 	{
 		rotation = std::atan2(0, -1);
-		m_player = Player(m_width - 1.5f, enterDoor.getY() + 0.5f, size, speed, rotation);
+		m_player = Player(m_width - 1.5f, enterDoor.getY() + 0.5f, attack, health, size, speed, rotation);
 	}
 	else if (enterDoor.getY() == 0)
 	{
 		rotation = std::atan2(-1, 0);
-		m_player = Player(enterDoor.getX() + 0.5f, 1.5f, size, speed, rotation);
+		m_player = Player(enterDoor.getX() + 0.5f, 1.5f, attack, health, size, speed, rotation);
 	}
 	else
 	{
 		rotation = std::atan2(1, 0);
-		m_player = Player(enterDoor.getX() + 0.5f, m_height - 1.5f, size, speed, rotation);
+		m_player = Player(enterDoor.getX() + 0.5f, m_height - 1.5f, attack, health, size, speed, rotation);
+	}
+}
+
+void Game::setEnemies()
+{
+	int attack = 20;
+	int health = 200;
+	float size = 0.6f;
+	float speed = 0.5f;
+	float rotation = 0.0f;
+
+	m_enemies.clear();
+	int x, y;
+	int rndNum = getRndInt(0, std::floor(m_level / 2));
+	for (size_t i = 0; i < rndNum; ++i)
+	{
+		if (m_currentRoom.getEntranceDoor().getX() == 0)
+		{
+			x = getRndInt(m_width / 2, m_width - 2);
+			y = getRndInt(1, m_height - 2);
+		}
+		else if (m_currentRoom.getEntranceDoor().getX() == m_width - 1)
+		{
+			x = getRndInt(1, m_width / 2);
+			y = getRndInt(1, m_height - 2);
+		}
+		else if (m_currentRoom.getEntranceDoor().getY() == 0)
+		{
+			x = getRndInt(1, m_width - 2);
+			y = getRndInt(m_height / 2, m_height - 2);
+		}
+		else
+		{
+			x = getRndInt(1, m_width - 2);
+			y = getRndInt(1, m_height / 2);
+		}
+		m_enemies.push_back(Enemy(x, y, attack, health, size, speed, rotation));
 	}
 }
 
@@ -300,6 +340,8 @@ bool Game::PlayerCollision(float& newX, float& newY)
 	if (exited)
 	{
 		setPlayer();
+		setEnemies();
+		m_level += 1;
 		return true;
 	}
 
@@ -319,14 +361,14 @@ bool Game::PlayerCollision(float& newX, float& newY)
 		{
 			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || (std::floor(m_player.getY()) == m_currentRoom.getEntranceDoor().getY() && x == m_currentRoom.getEntranceDoor().getX()))
 			{
-				newX = m_player.getX();;
+				newX = m_player.getX();
 			}
 		}
 		else
 		{
 			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || m_currentRoom[m_player.getY()][x].getType() == TileType::Door)
 			{
-				newX = m_player.getX();;
+				newX = m_player.getX();
 			}
 		}
 	}
@@ -391,6 +433,38 @@ const Image& Game::getPlayerFrame(AnimationState state, int frame) const
 	return m_tileLibrary.getTile(animationName, fileName);
 }
 
+const Image& Game::getEnemyFrame(AnimationState state, int frame) const
+{
+	std::string animationName;
+	switch (state)
+	{
+	case AnimationState::Idle:
+		animationName = "enemyIdle";
+		break;
+	case AnimationState::Walk:
+		animationName = "enemyWalk";
+		break;
+	case AnimationState::Run:
+		animationName = "enemyRun";
+		break;
+	case AnimationState::Grab:
+		animationName = "enemyAttackAlt";
+		break;
+	case AnimationState::Attack:
+		animationName = "enemyAttack";
+		break;
+	case AnimationState::Death:
+		animationName = "enemyDeath";
+		break;
+	default:
+		break;
+	}
+
+	std::string fileName = animationName + std::to_string(frame + 1);
+
+	return m_tileLibrary.getTile(animationName, fileName);
+}
+
 const Image& Game::getKeyFrame(int frame) const
 {
 	return m_tileLibrary.getTile("key", "key" + std::to_string(frame + 1));
@@ -425,4 +499,217 @@ bool Game::CollectKey()
 	}
 
 	return false;
+}
+
+void Game::UpdateEnemies(float deltaTime)
+{
+	for (Enemy& enemy : m_enemies)
+	{
+		if (enemy.getHealth() <= 0)
+		{
+			enemy.getAnimator().update(AnimationState::Death, deltaTime);
+			continue;
+		}
+
+		float dx = m_player.getX() - enemy.getX();
+		float dy = m_player.getY() - enemy.getY();
+		float distance = std::sqrt(dx * dx + dy * dy);
+
+		if (distance > 0.0f)
+		{
+			if (enemy.getDx() == std::numeric_limits<float>::infinity() || enemy.getDy() == std::numeric_limits<float>::infinity())
+			{
+				enemy.setDx(dx);
+				enemy.setDy(dy);
+			}
+			else if (distance > enemy.getSize() * 20)
+			{
+				if (enemy.getX() > 2 && enemy.getY() > 2 && enemy.getX() < m_width - 2 && enemy.getY() < m_height - 2)
+				{
+					dx = enemy.getDx();
+					dy = enemy.getDy();
+				}
+				else
+				{
+					enemy.setDx(dx);
+					enemy.setDy(dy);
+				}
+			}
+			else if (distance > enemy.getSize() * 10)
+			{
+				enemy.setDx(std::numeric_limits<float>::infinity());
+				enemy.setDy(std::numeric_limits<float>::infinity());
+			}
+
+			dx /= distance;
+			dy /= distance;
+			enemy.setRotation(std::atan2(-dy, dx) - std::atan2(1, 0));
+			AnimationState lastState = enemy.getAnimator().getState();
+			enemy.setLastState(lastState);
+			AnimationState newState;
+
+			if (distance > enemy.getSize() * 10)
+			{
+				newState = AnimationState::Walk;
+				enemy.setSpeed(0.5f);
+			}
+			else if(distance > enemy.getSize())
+			{
+				newState = AnimationState::Run;
+				enemy.setSpeed(3.0f);
+			}
+			else
+			{
+				int rndAtk = getRndInt(0, 1);
+				if (rndAtk)
+				{
+					newState = AnimationState::Grab;
+				}
+				else
+				{
+					newState = AnimationState::Attack;
+				}
+				enemy.setSpeed(0.0f);
+			}
+			enemy.getAnimator().update(newState, deltaTime);
+			newState = enemy.getAnimator().getState();
+
+			if ((lastState == AnimationState::Grab || lastState == AnimationState::Attack) && (newState != AnimationState::Grab && newState != AnimationState::Attack))
+			{
+				if (distance < enemy.getSize()*2)
+				{
+					m_player.Damage(enemy.getAttack());
+					std::cout << m_player.getHealth();
+				}
+			}
+
+			float newX = enemy.getX() + dx * enemy.getSpeed() * deltaTime;
+			float newY = enemy.getY() + dy * enemy.getSpeed() * deltaTime;
+
+			enemy.Move(newX, newY);
+		}
+	}
+}
+
+void Game::Shoot()
+{
+	float angle = m_player.getRotation();
+
+	float dx = std::cos(angle);
+	float dy = -std::sin(angle);
+
+	float x = m_player.getX() + dx * 0.5f;
+	float y = m_player.getY() + dy * 0.5f;
+
+	m_bullets.push_back(Bullet{ x, y, dx, dy });
+}
+
+void Game::UpdateBullets(float deltaTime)
+{
+	for (Bullet& bullet : m_bullets)
+	{
+		bool hit = false;
+		for (Enemy& enemy : m_enemies)
+		{
+			if (enemy.getHealth() <= 0)
+			{
+				continue;
+			}
+			float dx = bullet.x - enemy.getX();
+			float dy = bullet.y - enemy.getY();
+
+			float radius = bullet.radius + enemy.getSize() / 2.0f;
+
+			if (dx * dx + dy * dy <= radius * radius)
+			{
+				enemy.Damage(m_player.getAttack());
+				hit = true;
+				break;
+			}
+		}
+		if (hit)
+		{
+			bullet.alive = false;
+			continue;
+		}
+
+		if (bullet.x - bullet.radius < 0)
+		{
+			hit = true;
+		}
+		else if (bullet.y - bullet.radius < 0)
+		{
+			hit = true;
+		}
+		else if (bullet.x + bullet.radius > m_width)
+		{
+			hit = true;
+		}
+		else if (bullet.y + bullet.radius > m_height)
+		{
+			hit = true;
+		}
+		if (hit)
+		{
+			bullet.alive = false;
+			continue;
+		}
+
+
+		float x = std::floor(bullet.x);
+		if (m_collectedKey)
+		{
+			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || (std::floor(m_player.getY()) == m_currentRoom.getEntranceDoor().getY() && x == m_currentRoom.getEntranceDoor().getX()))
+			{
+				hit = true;
+			}
+		}
+		else
+		{
+			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || m_currentRoom[m_player.getY()][x].getType() == TileType::Door)
+			{
+				hit = true;
+			}
+		}
+		if (hit)
+		{
+			bullet.alive = false;
+			continue;
+		}
+
+		float y = std::floor(bullet.y);
+		if (m_collectedKey)
+		{
+			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || (y == m_currentRoom.getEntranceDoor().getY() && std::floor(m_player.getX()) == m_currentRoom.getEntranceDoor().getX()))
+			{
+				hit = true;
+			}
+		}
+		else
+		{
+			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || m_currentRoom[y][m_player.getX()].getType() == TileType::Door)
+			{
+				hit = true;
+			}
+		}
+		if (hit)
+		{
+			bullet.alive = false;
+			continue;
+		}
+
+		bullet.Move(deltaTime);
+	}
+
+	for (auto it = m_bullets.begin(); it != m_bullets.end(); )
+	{
+		if (!it->alive)
+		{
+			it = m_bullets.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
 }
