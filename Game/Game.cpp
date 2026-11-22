@@ -247,6 +247,10 @@ void Game::setPlayer()
 	Tile enterDoor = m_currentRoom.getEntranceDoor();
 	int attack = 10;
 	int health = 100;
+	if (m_level != 0)
+	{
+		health = m_player.getHealth();
+	}
 	float size = 0.6f;
 	float speed = 4.0f;
 	float rotation = 0.0f;
@@ -545,6 +549,7 @@ void Game::UpdateEnemies(float deltaTime)
 			dy /= distance;
 			enemy.setRotation(std::atan2(-dy, dx) - std::atan2(1, 0));
 			AnimationState lastState = enemy.getAnimator().getState();
+			float lastFrame = enemy.getAnimator().getCurrentFrame();
 			enemy.setLastState(lastState);
 			AnimationState newState;
 
@@ -555,6 +560,10 @@ void Game::UpdateEnemies(float deltaTime)
 			}
 			else if(distance > enemy.getSize())
 			{
+				if (enemy.getAnimator().getState() == AnimationState::Walk)
+				{
+					m_audioEvents.push_back(AudioEvent::EnemyAlert);
+				}
 				newState = AnimationState::Run;
 				enemy.setSpeed(3.0f);
 			}
@@ -574,11 +583,16 @@ void Game::UpdateEnemies(float deltaTime)
 			enemy.getAnimator().update(newState, deltaTime);
 			newState = enemy.getAnimator().getState();
 
-			if ((lastState == AnimationState::Grab || lastState == AnimationState::Attack) && (newState != AnimationState::Grab && newState != AnimationState::Attack))
+			if ((newState == AnimationState::Grab || newState == AnimationState::Attack) && (enemy.getAnimator().getCurrentFrame() == 6 && lastFrame<6))
 			{
 				if (distance < enemy.getSize()*2)
 				{
+					m_audioEvents.push_back(AudioEvent::PlayerHit);
 					m_player.Damage(enemy.getAttack());
+				}
+				else
+				{
+					m_audioEvents.push_back(AudioEvent::EnemySwing);
 				}
 			}
 
@@ -622,6 +636,11 @@ void Game::UpdateBullets(float deltaTime)
 			if (dx * dx + dy * dy <= radius * radius)
 			{
 				enemy.Damage(m_player.getAttack());
+				m_audioEvents.push_back(AudioEvent::EnemyHit);
+				if (enemy.getHealth() <= 0)
+				{
+					m_audioEvents.push_back(AudioEvent::EnemyDeath);
+				}
 				hit = true;
 				break;
 			}
@@ -672,6 +691,7 @@ void Game::UpdateBullets(float deltaTime)
 		}
 		if (hit)
 		{
+			m_audioEvents.push_back(AudioEvent::WallHit);
 			bullet.alive = false;
 			continue;
 		}
@@ -693,6 +713,7 @@ void Game::UpdateBullets(float deltaTime)
 		}
 		if (hit)
 		{
+			m_audioEvents.push_back(AudioEvent::WallHit);
 			bullet.alive = false;
 			continue;
 		}

@@ -10,6 +10,7 @@
 #include "ExitDoor.h"
 #include "Enemy.h"
 #include "Bullet.h"
+#include "AudioSystem.h"
 
 class Game
 {
@@ -20,6 +21,8 @@ private:
 	int m_level = 0;
 
 	std::mt19937 m_rnd;
+
+	std::vector<AudioEvent> m_audioEvents;
 
 	Player m_player;
 	std::vector<Enemy> m_enemies;
@@ -98,6 +101,14 @@ public:
 	std::vector<Image>& getWallTextures()
 	{
 		return m_wallTextures;
+	}
+	std::vector<AudioEvent>& getAudioEvents()
+	{
+		return m_audioEvents;
+	}
+	void clearAudioEvents()
+	{
+		m_audioEvents.clear();
 	}
 
 	bool keyCollected()

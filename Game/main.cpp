@@ -9,6 +9,8 @@
 #include <array>
 
 #include "Game.h"
+#include "AudioSystem.h"
+#include "AudioSource.h"
 
 void drawRect(float x, float y, float rectWidth, float rectHeight, float roomWidth, float roomHeight, GLint offsetLocation, GLint scaleLocation, GLint colorLocation, float r, float g, float b)
 {
@@ -73,6 +75,11 @@ GLuint uploadTexture(const Image& image)
 
 int main()
 {
+	AudioSystem audio;
+	AudioSource shot(audio, "resources/audio/shot.wav");
+	AudioSource key(audio, "resources/audio/key.wav");
+	AudioSource gate(audio, "resources/audio/gate.wav");
+
 	if (!glfwInit())
 	{
 		std::cerr << "GLFW initialization failed!" << std::endl;
@@ -366,6 +373,9 @@ int main()
 					dx = 0;
 					dy = 0;
 					collectedKey = true;
+
+					key.play();
+					gate.play();
 				}
 			}
 		}
@@ -385,6 +395,7 @@ int main()
 			if (game.getPlayer().getAnimator().getState() != AnimationState::Grab && game.getPlayer().getAnimator().getState() != AnimationState::Attack)
 			{
 				game.Shoot();
+				shot.play();
 
 				shotCooldown = shotInterval;
 				justShot = true;
@@ -576,6 +587,38 @@ int main()
 		glUniform1f(lightTimeLocation, static_cast<float>(glfwGetTime()));
 
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+
+		for (AudioEvent event : game.getAudioEvents())
+		{
+			switch (event)
+			{
+			case AudioEvent::EnemyHit:
+				audio.playOneShot("resources/audio/enemy_hit.wav");
+				break;
+
+			case AudioEvent::WallHit:
+				audio.playOneShot("resources/audio/wall_hit.wav");
+				break;
+
+			case AudioEvent::EnemyAlert:
+				audio.playOneShot("resources/audio/enemy_alert.wav");
+				break;
+
+			case AudioEvent::EnemySwing:
+				audio.playOneShot("resources/audio/enemy_swing.wav");
+				break;
+
+			case AudioEvent::PlayerHit:
+				audio.playOneShot("resources/audio/player_hit.wav");
+				break;
+
+			case AudioEvent::EnemyDeath:
+				audio.playOneShot("resources/audio/enemy_death.wav");
+				break;
+			}
+		}
+
+		game.clearAudioEvents();
 
 		glfwSwapBuffers(window);
 	}
