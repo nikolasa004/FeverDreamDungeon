@@ -102,6 +102,10 @@ public:
 	{
 		return m_wallTextures;
 	}
+	const Image& get3DWallTexture() const
+	{
+		return m_tileLibrary.getTile(m_currentPalette, "block");
+	}
 	std::vector<AudioEvent>& getAudioEvents()
 	{
 		return m_audioEvents;

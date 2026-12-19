@@ -16,6 +16,13 @@ void main()
 	}
 	else
 	{
-		FragColor=texture(uTexture, vTex);
+		vec4 color = texture(uTexture, vTex);
+
+		if (color.a < 0.1)
+		{
+			discard;
+		}
+
+		FragColor = color;
 	}
 }

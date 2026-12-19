@@ -493,7 +493,7 @@ bool Game::CollectKey()
 {
 	float radius = m_player.getSize();
 	float dx = m_player.getX() - (m_key.getX() + 0.5f);
-	float dy = m_player.getY() - m_key.getY();
+	float dy = m_player.getY() - (m_key.getY() + 0.5f);
 	
 	if (dx * dx + dy * dy <= radius * radius)
 	{

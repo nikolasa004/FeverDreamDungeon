@@ -1,5 +1,8 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <fstream>
 #include <sstream>
@@ -121,6 +124,20 @@ GLuint uploadTexture(const Image& image)
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	return texture;
+}
+
+GLuint uploadRepeatingTexture(const Image& image)
+{
+	GLuint texture = uploadTexture(image);
+
+	glBindTexture(GL_TEXTURE_2D, texture);
+
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
 	glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -264,6 +281,49 @@ int main()
 	glDeleteShader(vertexShaderLight);
 	glDeleteShader(fragmentShaderLight);
 
+	GLuint vertexShader3D = glCreateShader(GL_VERTEX_SHADER);
+	GLuint fragmentShader3D = glCreateShader(GL_FRAGMENT_SHADER);
+
+	std::string vertexCode3D = readShaderFile("basic3d.vert");
+	const char* vertexSource3D = vertexCode3D.c_str();
+	std::string fragmentCode3D = readShaderFile("basic3d.frag");
+	const char* fragmentSource3D = fragmentCode3D.c_str();
+
+	glShaderSource(vertexShader3D, 1, &vertexSource3D, nullptr);
+	glCompileShader(vertexShader3D);
+	glGetShaderiv(vertexShader3D, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(vertexShader3D, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+
+	glShaderSource(fragmentShader3D, 1, &fragmentSource3D, nullptr);
+	glCompileShader(fragmentShader3D);
+	glGetShaderiv(fragmentShader3D, GL_COMPILE_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetShaderInfoLog(fragmentShader3D, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+	GLuint shaderProgram3D = glCreateProgram();
+
+	glAttachShader(shaderProgram3D, vertexShader3D);
+	glAttachShader(shaderProgram3D, fragmentShader3D);
+	glLinkProgram(shaderProgram3D);
+	glGetProgramiv(shaderProgram3D, GL_LINK_STATUS, &success);
+	if (success == GL_FALSE)
+	{
+		char infoLog[1024];
+		glGetProgramInfoLog(shaderProgram3D, 1024, nullptr, infoLog);
+		std::cerr << infoLog << std::endl;
+	}
+
+	glDeleteShader(vertexShader3D);
+	glDeleteShader(fragmentShader3D);
+
 	GLint offsetLocation = glGetUniformLocation(shaderProgram, "uOffset");
 	GLint scaleLocation = glGetUniformLocation(shaderProgram, "uScale");
 	GLint colorLocation = glGetUniformLocation(shaderProgram, "uColor");
@@ -280,11 +340,23 @@ int main()
 	GLint lightOuterRadiusLocation = glGetUniformLocation(shaderProgramLight, "uOuterRadius");
 	GLint lightTimeLocation = glGetUniformLocation(shaderProgramLight, "uTime");
 
+	GLint model3DLoc = glGetUniformLocation(shaderProgram3D, "uM");
+	GLint view3DLoc = glGetUniformLocation(shaderProgram3D, "uV");
+	GLint projection3DLoc = glGetUniformLocation(shaderProgram3D, "uP");
+	GLint texture3DLoc = glGetUniformLocation(shaderProgram3D, "uTexture");
+	GLint useTexture3DLoc = glGetUniformLocation(shaderProgram3D, "uUseTexture");
+	GLint lightCameraPosLoc = glGetUniformLocation(shaderProgram3D, "uCameraPos");
+	GLint innerRadius3DLoc = glGetUniformLocation(shaderProgram3D, "uInnerRadius");
+	GLint outerRadius3DLoc = glGetUniformLocation(shaderProgram3D, "uOuterRadius");
+	GLint lightFactor3DLoc = glGetUniformLocation(shaderProgram3D, "uLightFactor");
+	GLint time3DLoc = glGetUniformLocation(shaderProgram3D, "uTime");
+
 	float roomWidth=32;
 	float roomHeight=18;
 	Game game(roomWidth, roomHeight);
 	game.PrintRoom();
 
+	// 2d
 	float vertices[] =
 	{
 		0.0, 0.0,	0.0f, 1.0f,
@@ -316,6 +388,88 @@ int main()
 	glEnableVertexAttribArray(1);
 
 	glBindVertexArray(0);
+
+	// 3d
+
+	float floorVertices[] =
+	{
+		0.0f,       0.0f, 0.0f,         0.0f, 0.0f,
+		roomWidth,  0.0f, 0.0f,         1.0f, 0.0f,
+		roomWidth,  0.0f, roomHeight,   1.0f, 1.0f,
+		0.0f,       0.0f, roomHeight,   0.0f, 1.0f
+	};
+
+	unsigned int floorIndices[] =
+	{
+		0, 2, 1,
+		0, 3, 2
+	};
+
+	GLuint floorVAO, floorVBO, floorEBO;
+	glGenVertexArrays(1, &floorVAO);
+	glGenBuffers(1, &floorVBO);
+	glGenBuffers(1, &floorEBO);
+
+	glBindVertexArray(floorVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, floorVBO);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(floorVertices), floorVertices, GL_STATIC_DRAW);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, floorEBO);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(floorIndices), floorIndices, GL_STATIC_DRAW);
+
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+	glEnableVertexAttribArray(1);
+
+	glBindVertexArray(0);
+
+	GLuint wallVAO, wallVBO, wallEBO;
+
+	unsigned int wallIndices[] =
+	{
+		0, 1, 2,
+		0, 2, 3
+	};
+
+	glGenVertexArrays(1, &wallVAO);
+	glGenBuffers(1, &wallVBO);
+	glGenBuffers(1, &wallEBO);
+
+	glBindVertexArray(wallVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, wallVBO);
+	glBufferData(GL_ARRAY_BUFFER, 4 * 5 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, wallEBO);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(wallIndices), wallIndices, GL_STATIC_DRAW);
+
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+	glEnableVertexAttribArray(1);
+
+	glBindVertexArray(0);
+
+	auto draw3DQuad = [&](const std::array<float, 20>& vertices, GLuint texture)
+	{
+		glBindVertexArray(wallVAO);
+		glBindBuffer(GL_ARRAY_BUFFER, wallVBO);
+
+		glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices.data());
+
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+	};
+
+
+	auto makeVerticalQuad = [](const glm::vec3& a, const glm::vec3& b, float bottom, float top, float uMax, float vBottom)
+	{
+		return std::array<float, 20>
+		{
+			a.x, bottom, a.z, 0.0f, vBottom,
+			b.x, bottom, b.z, uMax, vBottom,
+			b.x, top, b.z, uMax, 0.0f,
+			a.x, top, a.z, 0.0f, 0.0f
+		};
+	};
 
 	GLuint floorTexture = uploadTexture(game.getFloorTexture());
 	GLuint doorTexture = uploadTexture(game.getDoorTexture());
@@ -358,6 +512,75 @@ int main()
 		}
 	}
 
+	GLuint wallTexture3D = uploadRepeatingTexture(game.get3DWallTexture());
+	auto drawDoor3D = [&](int tileX, int tileY, float openingProgress)
+	{
+		const float doorHeight = 3.0f;
+		const float wallHeight = 12.0f;
+
+		glm::vec3 a, b;
+
+		if (tileX == 0 || tileX == roomWidth - 1)
+		{
+			float x = tileX == 0 ? 0.0f : roomWidth;
+
+			a = glm::vec3(x, 0.0f, tileY);
+			b = glm::vec3(x, 0.0f, tileY + 1.0f);
+		}
+		else
+		{
+			float z = tileY == 0 ? 0.0f : roomHeight;
+
+			a = glm::vec3(tileX, 0.0f, z);
+			b = glm::vec3(tileX + 1.0f, 0.0f, z);
+		}
+
+		auto upperWall = makeVerticalQuad(a, b, doorHeight, wallHeight, 1.0f, wallHeight - doorHeight);
+		draw3DQuad(upperWall, wallTexture3D);
+
+		if (openingProgress >= 1.0f)
+			return;
+
+		float bottom = doorHeight * openingProgress;
+		auto doorQuad = makeVerticalQuad(a, b, bottom, doorHeight, 1.0f, 1.0f - openingProgress);
+		draw3DQuad(doorQuad, doorTexture);
+	};
+
+	auto reloadRoomTextures = [&]()
+	{
+		glDeleteTextures(1, &floorTexture);
+		glDeleteTextures(1, &doorTexture);
+
+		if (!wallTextures.empty())
+		{
+			glDeleteTextures(static_cast<GLsizei>(wallTextures.size()), wallTextures.data());
+		}
+
+		floorTexture = uploadTexture(game.getFloorTexture());
+		doorTexture = uploadTexture(game.getDoorTexture());
+
+		wallTextures.clear();
+		for (size_t i = 0; i < game.getWalls().size(); ++i)
+		{
+			wallTextures.push_back(uploadTexture(game.getWallTextures()[i]));
+		}
+
+		for (AnimationState state : exitDoorStates)
+		{
+			auto& frames = exitDoorTextures[static_cast<int>(state)];
+
+			glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
+
+			for (int j = 0; j < 5; ++j)
+			{
+				frames[j] = uploadTexture(game.getExitDoorFrame(state, j));
+			}
+		}
+
+		glDeleteTextures(1, &wallTexture3D);
+		wallTexture3D = uploadRepeatingTexture(game.get3DWallTexture());
+	};
+
 	glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
 	glfwSwapInterval(1);
 	double lastTime = glfwGetTime();
@@ -368,9 +591,404 @@ int main()
 	bool gameOver = false;
 	bool screamPlayed = false;
 	double gameOverTime = 0.0;
+	/////////////////
+	bool preview3D = false;
+	bool wasF3Pressed = false;
+	/////////////////
+	float cameraYaw = 0.0f;
+	float cameraPitch = 0.0f;
+	double lastMouseX = 0.0;
+	double lastMouseY = 0.0;
+	const float mouseSensitivity = 0.0025f;
+	enum class RoomTransition
+	{
+		None,
+		FadeOut,
+		Black,
+		FadeIn
+	};
+	RoomTransition roomTransition = RoomTransition::None;
+	float transitionTime = 0.0f;
+	float lightFactor3D = 1.0f;
+	float pendingExitX = 0.0f;
+	float pendingExitY = 0.0f;
 	while (!glfwWindowShouldClose(window))
 	{
 		glfwPollEvents();
+
+		/////////////////////////////
+
+
+		bool f3Pressed = glfwGetKey(window, GLFW_KEY_F3) == GLFW_PRESS;
+
+		if (f3Pressed && !wasF3Pressed && roomTransition == RoomTransition::None)
+		{
+			preview3D = !preview3D;
+
+			if (preview3D)
+			{
+				cameraYaw = game.getPlayer().getRotation();
+				cameraPitch = 0.0f;
+
+				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+				glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
+			}
+			else
+			{
+				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+			}
+		}
+
+		wasF3Pressed = f3Pressed;
+
+		if (preview3D)
+		{
+			// camera
+
+			double mouseX, mouseY;
+			glfwGetCursorPos(window, &mouseX, &mouseY);
+
+			float deltaMouseX = static_cast<float>(mouseX - lastMouseX);
+			float deltaMouseY = static_cast<float>(mouseY - lastMouseY);
+
+			lastMouseX = mouseX;
+			lastMouseY = mouseY;
+
+			if (roomTransition == RoomTransition::None)
+			{
+
+				cameraYaw -= deltaMouseX * mouseSensitivity;
+				cameraPitch -= deltaMouseY * mouseSensitivity;
+
+				cameraPitch = glm::clamp(cameraPitch, glm::radians(-85.0f), glm::radians(85.0f));
+			}
+
+			double now = glfwGetTime();
+			float deltaTime3D = static_cast<float>(now - lastTime);
+			lastTime = now;
+
+			if (deltaTime3D > 0.05f)
+			{
+				deltaTime3D = 0.05f;
+			}
+
+			// exit animation
+
+			if (roomTransition == RoomTransition::FadeOut)
+			{
+				transitionTime += deltaTime3D;
+				float t = glm::clamp(transitionTime / 0.35f, 0.0f, 1.0f);
+				lightFactor3D = 1.0f - t;
+
+				if (t >= 1.0f)
+				{
+					float x = pendingExitX;
+					float y = pendingExitY;
+
+					bool exited = game.PlayerCollision(x, y);
+					if (exited)
+					{
+						reloadRoomTextures();
+
+						cameraYaw = game.getPlayer().getRotation();
+						cameraPitch = 0.0f;
+					}
+
+					roomTransition = RoomTransition::Black;
+					transitionTime = 0.0f;
+					lightFactor3D = 0.0f;
+				}
+			}
+			else if (roomTransition == RoomTransition::Black)
+			{
+				transitionTime += deltaTime3D;
+				lightFactor3D = 0.0f;
+
+				if (transitionTime >= 0.2f)
+				{
+					roomTransition = RoomTransition::FadeIn;
+					transitionTime = 0.0f;
+				}
+			}
+			else if (roomTransition == RoomTransition::FadeIn)
+			{
+				transitionTime += deltaTime3D;
+				lightFactor3D = glm::clamp(transitionTime / 0.45f, 0.0f, 1.0f);
+				if (lightFactor3D >= 1.0f)
+				{
+					roomTransition = RoomTransition::None;
+					transitionTime = 0.0f;
+				}
+			}
+
+			if (roomTransition == RoomTransition::None)
+			{
+				// key
+
+				bool justCollectedKey3D = false;
+				if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS)
+				{
+					if (!game.keyCollected() && game.CollectKey())
+					{
+						justCollectedKey3D = true;
+						key.play();
+						gate.play();
+					}
+				}
+
+				game.getKey().getAnimator().update(AnimationState::Run, deltaTime3D);
+
+				for (ExitDoor& door : game.getExitDoorObjects())
+				{
+					AnimationState state;
+					if (justCollectedKey3D)
+						state = AnimationState::Grab;
+					else if (game.keyCollected())
+						state = AnimationState::Idle;
+					else
+						state = AnimationState::Run;
+
+					door.getAnimator().update(state, deltaTime3D);
+				}
+
+				// movement
+
+				glm::vec3 forward(std::cos(cameraYaw), 0.0f, -std::sin(cameraYaw));
+				glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+
+				glm::vec3 movement(0.0f);
+
+				if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
+					movement += forward;
+
+				if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+					movement -= forward;
+
+				if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+					movement += right;
+
+				if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+					movement -= right;
+
+				if (glm::length(movement) > 0.0f)
+				{
+					movement = glm::normalize(movement);
+				}
+
+				float speed = 4.0f;
+				if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+				{
+					speed *= 1.5f;
+				}
+
+				float newX = game.getPlayer().getX() + movement.x * speed * deltaTime3D;
+				float newY = game.getPlayer().getY() + movement.z * speed * deltaTime3D;
+
+				game.getPlayer().setRotation(cameraYaw);
+
+				// check if exited
+
+				float halfSize = game.getPlayer().getSize() / 2.0f;
+				bool crossesBoundary = newX - halfSize < 0.0f || newY - halfSize < 0.0f || newX + halfSize > roomWidth || newY + halfSize > roomHeight;
+				if (crossesBoundary)
+				{
+					bool validExit = false;
+					int playerTileX = static_cast<int>(std::floor(game.getPlayer().getX()));
+					int playerTileY = static_cast<int>(std::floor(game.getPlayer().getY()));
+
+					if (game.keyCollected())
+					{
+						for (Tile& door : game.getExitDoors())
+						{
+							if (newX - halfSize < 0.0f && door.getX() == 0 && door.getY() == playerTileY)
+							{
+								validExit = true;
+							}
+							else if (newY - halfSize < 0.0f && door.getY() == 0 && door.getX() == playerTileX)
+							{
+								validExit = true;
+							}
+							else if (newX + halfSize > roomWidth && door.getX() == roomWidth - 1 && door.getY() == playerTileY)
+							{
+								validExit = true;
+							}
+							else if (newY + halfSize > roomHeight && door.getY() == roomHeight - 1 && door.getX() == playerTileX)
+							{
+								validExit = true;
+							}
+						}
+					}
+
+					if (validExit)
+					{
+						pendingExitX = newX;
+						pendingExitY = newY;
+
+						roomTransition = RoomTransition::FadeOut;
+						transitionTime = 0.0f;
+					}
+				}
+				else
+				{
+					game.PlayerCollision(newX, newY);
+					game.getPlayer().Move(newX, newY);
+				}
+			}
+
+			glEnable(GL_DEPTH_TEST);
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+			glUseProgram(shaderProgram3D);
+			glBindVertexArray(floorVAO);
+
+			glm::mat4 model(1.0f);
+
+			glm::vec3 cameraPos(game.getPlayer().getX(), 1.6f, game.getPlayer().getY());
+			glm::vec3 cameraDirection(std::cos(cameraPitch) * std::cos(cameraYaw), std::sin(cameraPitch), -std::cos(cameraPitch) * std::sin(cameraYaw));
+			glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraDirection, glm::vec3(0.0f, 1.0f, 0.0f));
+
+			glm::mat4 projection = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / height, 0.1f, 100.0f);
+
+			glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(model));
+			glUniformMatrix4fv(view3DLoc, 1, GL_FALSE, glm::value_ptr(view));
+			glUniformMatrix4fv(projection3DLoc, 1, GL_FALSE, glm::value_ptr(projection));
+
+			glUseProgram(shaderProgram3D);
+
+			glUniform3f(lightCameraPosLoc, cameraPos.x, cameraPos.y, cameraPos.z);
+			glUniform1f(innerRadius3DLoc, 2.5f);
+			glUniform1f(outerRadius3DLoc, 6.0f);
+			glUniform1f(lightFactor3DLoc, lightFactor3D);
+			glUniform1f(time3DLoc, static_cast<float>(glfwGetTime()));
+
+			// floor draw
+
+			glActiveTexture(GL_TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, floorTexture);
+
+			glUniform1i(texture3DLoc, 0);
+			glUniform1i(useTexture3DLoc, 1);
+
+			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+
+			// wall draw
+
+			glBindVertexArray(wallVAO);
+			const float wallHeight = 12.0f;
+			for (size_t i = 0; i < game.getWalls().size(); ++i)
+			{
+				Wall& wall = game.getWalls()[i];
+
+				std::array<float, 20> vertices{};
+
+				if (wall.getWallType() == WallType::Horizontal)
+				{
+					float x0 = wall.getStartTile().getX();
+					float x1 = wall.getEndTile().getX() + 1.0f;
+
+					float z = wall.getStartTile().getY() == 0 ? 0.0f : roomHeight;
+
+					float length = x1 - x0;
+
+					vertices =
+					{
+						x0, 0.0f,       z, 0.0f,    wallHeight,
+						x1, 0.0f,       z, length,  wallHeight,
+						x1, wallHeight, z, length,  0.0f,
+						x0, wallHeight, z, 0.0f,    0.0f
+					};
+				}
+				else if (wall.getWallType() == WallType::Vertical)
+				{
+					float z0 = wall.getStartTile().getY();
+					float z1 = wall.getEndTile().getY() + 1.0f;
+
+					float x = wall.getStartTile().getX() == 0 ? 0.0f : roomWidth;
+
+					float length = z1 - z0;
+
+					vertices =
+					{
+						x, 0.0f,       z0, 0.0f,    wallHeight,
+						x, 0.0f,       z1, length,  wallHeight,
+						x, wallHeight, z1, length,  0.0f,
+						x, wallHeight, z0, 0.0f,    0.0f
+					};
+				}
+				else
+				{
+					continue;
+				}
+
+				glBindBuffer(GL_ARRAY_BUFFER, wallVBO);
+				glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices.data());
+
+				glBindTexture(GL_TEXTURE_2D, wallTexture3D);
+
+				glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+
+				// doors draw
+
+				Tile entrance = game.getEntranceDoor();
+				drawDoor3D(entrance.getX(), entrance.getY(), 0.0f);
+
+				for (ExitDoor& door : game.getExitDoorObjects())
+				{
+					Animator& animator = door.getAnimator();
+					float progress = 0.0f;
+					if (animator.getState() == AnimationState::Idle)
+					{
+						progress = 1.0f;
+					}
+					else if (animator.getState() == AnimationState::Grab)
+					{
+						progress = animator.getCurrentFrame() / 4.0f;
+					}
+
+					drawDoor3D(door.getX(), door.getY(), progress);
+				}
+
+				// key draw
+				if (!game.keyCollected())
+				{
+					float keyX = game.getKey().getX() + 0.5f;
+					float keyZ = game.getKey().getY() + 0.5f;
+
+					glm::vec3 center(keyX, 1.0f, keyZ);
+					glm::vec3 right(std::sin(cameraYaw), 0.0f, std::cos(cameraYaw));
+					glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+					float halfSize = 0.4f;
+
+					glm::vec3 bottomLeft = center - right * halfSize - up * halfSize;
+					glm::vec3 bottomRight = center + right * halfSize - up * halfSize;
+					glm::vec3 topRight = center + right * halfSize + up * halfSize;
+					glm::vec3 topLeft = center - right * halfSize + up * halfSize;
+
+					std::array<float, 20> vertices =
+					{
+						bottomLeft.x,  bottomLeft.y,  bottomLeft.z,  0.0f, 1.0f,
+						bottomRight.x, bottomRight.y, bottomRight.z, 1.0f, 1.0f,
+						topRight.x,    topRight.y,    topRight.z,    1.0f, 0.0f,
+						topLeft.x,     topLeft.y,     topLeft.z,     0.0f, 0.0f
+					};
+
+					int frame = game.getKey().getAnimator().getCurrentFrame();
+
+					draw3DQuad(vertices, keyTextures[frame]);
+				}
+			}
+
+			glBindVertexArray(0);
+			glDisable(GL_DEPTH_TEST);
+
+			glfwSwapBuffers(window);
+			continue;
+		}
+
+		glClearColor(0.3f, 0.0f, 0.0f, 1.0f);
+		///////////////////////////////////////
 
 		if (gameOver)
 		{
@@ -494,28 +1112,7 @@ int main()
 		bool exited = game.PlayerCollision(newX, newY);
 		if (exited)
 		{
-			glDeleteTextures(1, &floorTexture);
-			glDeleteTextures(1, &doorTexture);
-			glDeleteTextures(static_cast<GLsizei>(wallTextures.size()), wallTextures.data());
-			for (auto& frames : exitDoorTextures)
-			{
-				glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
-			}
-
-			floorTexture = uploadTexture(game.getFloorTexture());
-			doorTexture = uploadTexture(game.getDoorTexture());
-			wallTextures.clear();
-			for (size_t i = 0; i < game.getWalls().size(); i++)
-			{
-				wallTextures.push_back(uploadTexture(game.getWallTextures()[i]));
-			}
-			for (AnimationState state : exitDoorStates)
-			{
-				for (int j = 0; j < 5; ++j)
-				{
-					exitDoorTextures[static_cast<int>(state)][j] = uploadTexture(game.getExitDoorFrame(state, j));
-				}
-			}
+			reloadRoomTextures();
 		}
 		else
 		{
@@ -731,10 +1328,18 @@ int main()
 		glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
 	}
 	glDeleteTextures(static_cast<GLsizei>(keyTextures.size()), keyTextures.data());
+	glDeleteTextures(1, &wallTexture3D);
 	glDeleteVertexArrays(1, &VAO);
 	glDeleteBuffers(1, &VBO);
 	glDeleteBuffers(1, &EBO);
 	glDeleteProgram(shaderProgram);
+	glDeleteVertexArrays(1, &floorVAO);
+	glDeleteBuffers(1, &floorVBO);
+	glDeleteBuffers(1, &floorEBO);
+	glDeleteProgram(shaderProgram3D);
+	glDeleteVertexArrays(1, &wallVAO);
+	glDeleteBuffers(1, &wallVBO);
+	glDeleteBuffers(1, &wallEBO);
 	glfwDestroyWindow(window);
 	glfwTerminate();
 
