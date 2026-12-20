@@ -43,6 +43,7 @@ void Game::generateRoom(Tile exitDoor)
 {
 	m_collectedKey = false;
 	m_impacts.clear();
+	m_bullets.clear();
 
 	int x, y;
 	if (exitDoor.getX() == 0 && exitDoor.getY() == 0)
@@ -51,17 +52,60 @@ void Game::generateRoom(Tile exitDoor)
 		exitDoor = Tile(x, y, TileType::Door);
 	}
 
+
 	int numDoors = getRndInt(1, 5);
-	std::vector<Tile> exitDoors;
-	while (numDoors != 0)
-	{
-		getDoorPosition(x, y);
-		if (x == exitDoor.getX() && y == exitDoor.getY())
+
+	std::vector<Tile> possibleDoors;
+
+	// Svi moguci polozaji vrata na ivicama sobe
+	auto addPossibleDoor = [&](int doorX, int doorY)
 		{
-			continue;
+			int distance = std::abs(doorX - exitDoor.getX()) +
+				std::abs(doorY - exitDoor.getY());
+
+			// Ne dozvoljavamo ista ili susedna vrata
+			if (distance > 1)
+			{
+				possibleDoors.emplace_back(doorX, doorY, TileType::Door);
+			}
+		};
+
+	for (int i = 1; i < m_width - 1; ++i)
+	{
+		addPossibleDoor(i, 0);
+		addPossibleDoor(i, m_height - 1);
+	}
+
+	for (int i = 1; i < m_height - 1; ++i)
+	{
+		addPossibleDoor(0, i);
+		addPossibleDoor(m_width - 1, i);
+	}
+
+	std::shuffle(possibleDoors.begin(), possibleDoors.end(), m_rnd);
+	std::vector<Tile> exitDoors;
+	for (Tile& candidate : possibleDoors)
+	{
+		bool tooClose = false;
+
+		for (Tile& door : exitDoors)
+		{
+			int distance = std::abs(candidate.getX() - door.getX()) + std::abs(candidate.getY() - door.getY());
+
+			if (distance <= 1)
+			{
+				tooClose = true;
+				break;
+			}
 		}
-		exitDoors.push_back(Tile(x, y, TileType::Door));
-		--numDoors;
+
+		if (tooClose)
+			continue;
+
+		exitDoors.push_back(candidate);
+
+		if (exitDoors.size() == static_cast<size_t>(numDoors))
+			break;
 	}
 
 	m_exitDoors.clear();
@@ -773,7 +817,7 @@ void Game::Shoot3D(const glm::vec3& start, const glm::vec3& direction)
 
 void Game::UpdateBullets(float deltaTime)
 {
-	auto addWallImpact = [&](float prevX, float prevY, float prevH, const Bullet& bullet)
+	auto addWallImpact = [&](float prevX, float prevY, float prevH, const Bullet& bullet) -> bool
 	{
 		glm::vec3 start(prevX, prevH, prevY);
 		glm::vec3 end(bullet.x, bullet.height, bullet.y);
@@ -829,13 +873,23 @@ void Game::UpdateBullets(float deltaTime)
 			hitX = std::max(0, std::min(hitX, m_width - 1));
 			hitY = std::max(0, std::min(hitY, m_height - 1));
 
+
 			bool isDoor = m_currentRoom[hitY][hitX].getType() == TileType::Door;
 
 			if (isDoor && bestPos.y < 3.0f)
-				return;
+			{
+				Tile entrance = m_currentRoom.getEntranceDoor();
+
+				bool entranceDoor = hitX == entrance.getX() && hitY == entrance.getY();
+				bool openDoor = m_collectedKey && !entranceDoor;
+
+				return !openDoor;
+			}
 
 			m_impacts.push_back({ bestPos, bestNormal });
+			return true;
 		}
+		return false;
 	};
 
 	for (Bullet& bullet : m_bullets)
@@ -875,9 +929,8 @@ void Game::UpdateBullets(float deltaTime)
 
 			if (bullet.x < 0.0f || bullet.y < 0.0f || bullet.x >= m_width || bullet.y >= m_height)
 			{
-				if (bullet.is3D)
+				if (bullet.is3D && addWallImpact(prevX, prevY, prevH, bullet))
 				{
-					addWallImpact(prevX, prevY, prevH, bullet);
 					m_audioEvents.push_back(AudioEvent::WallHit);
 				}
 
@@ -961,4 +1014,165 @@ void Game::UpdateBullets(float deltaTime)
 		else
 			++it;
 	}
+}
+
+void Game::StartDimensionTransition(bool currentIs3D, bool targetIs3D)
+{
+	m_dimensionTransition.active = true;
+	m_dimensionTransition.from3D = currentIs3D;
+	m_dimensionTransition.to3D = targetIs3D;
+	m_dimensionTransition.phase = DimensionTransitionPhase::Distortion;
+	m_dimensionTransition.timer = 0.0f;
+	m_dimensionTransition.phaseTimer = 0.0f;
+	m_dimensionTransition.distortionSoundPlayed = false;
+	m_dimensionTransition.eyeSoundPlayed = false;
+}
+
+bool Game::IsDimensionTransitionActive() const
+{
+	return m_dimensionTransition.active;
+}
+
+void Game::UpdateDimensionTransition(float deltaTime, bool& is3D)
+{
+	if (!m_dimensionTransition.active)
+		return;
+
+	auto& tr = m_dimensionTransition;
+
+	tr.timer += deltaTime;
+	tr.phaseTimer += deltaTime;
+
+	if (tr.phase == DimensionTransitionPhase::Distortion)
+	{
+		if (!tr.distortionSoundPlayed)
+		{
+			m_audioEvents.push_back(AudioEvent::TransitionDistortion);
+			tr.distortionSoundPlayed = true;
+		}
+
+		if (tr.phaseTimer >= tr.distortionDuration)
+		{
+			tr.phase = DimensionTransitionPhase::EyeClosed;
+			tr.phaseTimer = 0.0f;
+		}
+	}
+	else if (tr.phase == DimensionTransitionPhase::EyeClosed)
+	{
+		if (!tr.eyeSoundPlayed)
+		{
+			m_audioEvents.push_back(AudioEvent::TransitionEye);
+			tr.eyeSoundPlayed = true;
+		}
+
+		if (tr.phaseTimer >= tr.eyeClosedDuration)
+		{
+			tr.phase = DimensionTransitionPhase::EyeOpening;
+			tr.phaseTimer = 0.0f;
+		}
+	}
+	else if (tr.phase == DimensionTransitionPhase::EyeOpening)
+	{
+		if (tr.phaseTimer >= tr.eyeOpeningDuration)
+		{
+			tr.phase = DimensionTransitionPhase::IrisZoom;
+			tr.phaseTimer = 0.0f;
+
+			is3D = tr.to3D;
+		}
+	}
+	else if (tr.phase == DimensionTransitionPhase::IrisZoom)
+	{
+		if (tr.phaseTimer >= tr.irisZoomDuration)
+		{
+			tr.active = false;
+			tr.phase = DimensionTransitionPhase::None;
+			tr.timer = 0.0f;
+			tr.phaseTimer = 0.0f;
+		}
+	}
+}
+
+float Game::GetTransitionDistortionStrength() const
+{
+	const auto& tr = m_dimensionTransition;
+
+	if (!tr.active || tr.phase != DimensionTransitionPhase::Distortion)
+		return 0.0f;
+
+	float t = tr.phaseTimer / tr.distortionDuration;
+	if (t > 1.0f) t = 1.0f;
+
+	return t;
+}
+
+float Game::GetTransitionEyeScale() const
+{
+	const auto& tr = m_dimensionTransition;
+
+	if (!tr.active)
+		return 0.0f;
+
+	if (tr.phase == DimensionTransitionPhase::EyeClosed)
+	{
+		float t = tr.phaseTimer / tr.eyeClosedDuration;
+		if (t > 1.0f)
+			t = 1.0f;
+
+		return 0.4f + 0.8f * t;
+	}
+
+	if (tr.phase == DimensionTransitionPhase::EyeOpening || tr.phase == DimensionTransitionPhase::IrisZoom)
+	{
+		return 1.2f;
+	}
+
+	return 0.0f;
+}
+
+float Game::GetTransitionEyeOpenAmount() const
+{
+	const auto& tr = m_dimensionTransition;
+
+	if (!tr.active)
+		return 0.0f;
+
+	if (tr.phase == DimensionTransitionPhase::EyeClosed)
+		return 0.0f;
+
+	if (tr.phase == DimensionTransitionPhase::EyeOpening)
+	{
+		float t = tr.phaseTimer / tr.eyeOpeningDuration;
+		if (t > 1.0f) t = 1.0f;
+		return t;
+	}
+
+	if (tr.phase == DimensionTransitionPhase::IrisZoom)
+		return 1.0f;
+
+	return 0.0f;
+}
+
+float Game::GetTransitionIrisRadius() const
+{
+	const auto& tr = m_dimensionTransition;
+
+	if (!tr.active)
+		return 0.0f;
+
+	if (tr.phase == DimensionTransitionPhase::EyeOpening)
+	{
+		float t = tr.phaseTimer / tr.eyeOpeningDuration;
+		if (t > 1.0f) t = 1.0f;
+		return 0.04f + 0.10f * t;
+	}
+
+	if (tr.phase == DimensionTransitionPhase::IrisZoom)
+	{
+		float t = tr.phaseTimer / tr.irisZoomDuration;
+		if (t > 1.0f) t = 1.0f;
+		return 0.14f + 1.6f * t;
+	}
+
+	return 0.0f;
 }

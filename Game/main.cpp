@@ -10,11 +10,15 @@
 #include <iostream>
 #include <cmath>
 #include <array>
+#include <algorithm>
+#include <filesystem>
+#include <random>
 
 #include "Game.h"
 #include "AudioSystem.h"
 #include "AudioSource.h"
 #include "Model3D.h"
+#include "DimensionTransitionEffect.h"
 
 void drawRect(float x, float y, float rectWidth, float rectHeight, float roomWidth, float roomHeight, GLint offsetLocation, GLint scaleLocation, GLint colorLocation, float r, float g, float b)
 {
@@ -198,6 +202,9 @@ int main()
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
 	glViewport(0, 0, width, height);
+
+	DimensionTransitionEffect dimensionEffect;
+	dimensionEffect.init(width, height);
 
 	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
 	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
@@ -625,7 +632,6 @@ int main()
 	double gameOverTime = 0.0;
 	/////////////////
 	bool preview3D = false;
-	bool wasF3Pressed = false;
 	/////////////////
 	float cameraYaw = 0.0f;
 	float cameraPitch = 0.0f;
@@ -648,6 +654,12 @@ int main()
 	float gunRecoil = 0.0f;
 	float muzzleFlashTime = 0.0f;
 	std::mt19937 gunRandom(std::random_device{}());
+	std::mt19937 dimensionRandom(std::random_device{}());
+	std::uniform_real_distribution<float> dimensionDelay(45.0f, 150.0f);
+	float dimensionElapsed = 0.0f;
+	float nextDimensionDelay = dimensionDelay(dimensionRandom);
+    bool targetDimension3D = false;
+    float frozenSceneTime = 0.0f;
 	auto makeGunMatrix = [&]()
 	{
 		glm::vec3 normalPos(0.25f, -0.30f, -0.60f);
@@ -696,6 +708,14 @@ int main()
 			case AudioEvent::EnemyDeath:
 				audio.playOneShot("resources/audio/enemy_death.wav");
 				break;
+
+            case AudioEvent::TransitionDistortion:
+                    audio.playOneShot("resources/audio/transition_distortion.wav");
+                break;
+
+            case AudioEvent::TransitionEye:
+                    audio.playOneShot("resources/audio/transition_eye.wav");
+                break;
 			}
 		}
 
@@ -705,32 +725,64 @@ int main()
 	{
 		glfwPollEvents();
 
+        const double frameNow = glfwGetTime();
+        const float frameDt = std::clamp(static_cast<float>(frameNow - lastTime), 0.0f, 0.05f);
+        lastTime = frameNow;
+
+        if (!gameOver && roomTransition == RoomTransition::None)
+        {
+            if (game.IsDimensionTransitionActive())
+            {
+                const bool oldView3D = preview3D;
+                game.UpdateDimensionTransition(frameDt, preview3D);
+
+                if (oldView3D != preview3D)
+                {
+                    if (preview3D)
+                    {
+                        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                        glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
+                    }
+                    else
+                    {
+                        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
+                    }
+                    wasLeftPressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+                }
+
+                if (!game.IsDimensionTransitionActive())
+                {
+                    dimensionElapsed = 0.0f;
+                    nextDimensionDelay = dimensionDelay(dimensionRandom);
+                }
+            }
+            else if(game.getLevel() >= 3)
+            {
+                dimensionElapsed += frameDt;
+                if (dimensionElapsed >= nextDimensionDelay)
+                {
+                    targetDimension3D = !preview3D;
+                    if (targetDimension3D)
+                    {
+                        cameraYaw = game.getPlayer().getRotation();
+                        cameraPitch = 0.0f;
+                        aimBlend = 0.0f;
+                    }
+                    frozenSceneTime = static_cast<float>(frameNow);
+                    game.StartDimensionTransition(preview3D, targetDimension3D);
+                }
+            }
+        }
+
+        const bool dimensionActive = game.IsDimensionTransitionActive();
+
+        const bool render3D = (dimensionActive && game.GetTransitionIrisRadius() > 0.0f) ? targetDimension3D : preview3D;
+
+        dimensionEffect.begin(dimensionActive);
+
 		/////////////////////////////
 
-
-		bool f3Pressed = glfwGetKey(window, GLFW_KEY_F3) == GLFW_PRESS;
-
-		if (f3Pressed && !wasF3Pressed && roomTransition == RoomTransition::None)
-		{
-			preview3D = !preview3D;
-
-			if (preview3D)
-			{
-				cameraYaw = game.getPlayer().getRotation();
-				cameraPitch = 0.0f;
-
-				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-				glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
-			}
-			else
-			{
-				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
-			}
-		}
-
-		wasF3Pressed = f3Pressed;
-
-		if (preview3D)
+		if (render3D)
 		{
 			// camera
 
@@ -743,7 +795,7 @@ int main()
 			lastMouseX = mouseX;
 			lastMouseY = mouseY;
 
-			if (roomTransition == RoomTransition::None)
+			if (roomTransition == RoomTransition::None && !dimensionActive)
 			{
 
 				cameraYaw -= deltaMouseX * mouseSensitivity;
@@ -752,22 +804,18 @@ int main()
 				cameraPitch = glm::clamp(cameraPitch, glm::radians(-85.0f), glm::radians(85.0f));
 			}
 
-			double now = glfwGetTime();
-			float deltaTime3D = static_cast<float>(now - lastTime);
-			lastTime = now;
-
-			if (deltaTime3D > 0.05f)
-			{
-				deltaTime3D = 0.05f;
-			}
+			float deltaTime3D = frameDt;
 
 			// gun animation
 
 			bool aiming = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-			float aimTarget = (aiming && roomTransition == RoomTransition::None) ? 1.0f : 0.0f;
-			aimBlend += (aimTarget - aimBlend) * std::min(1.0f, deltaTime3D * 12.0f);
-			gunRecoil = std::max(0.0f, gunRecoil - deltaTime3D * 1.7f);
-			muzzleFlashTime = std::max(0.0f, muzzleFlashTime - deltaTime3D);
+            if (!dimensionActive)
+            {
+                float aimTarget = (aiming && roomTransition == RoomTransition::None) ? 1.0f : 0.0f;
+                aimBlend += (aimTarget - aimBlend) * std::min(1.0f, deltaTime3D * 12.0f);
+                gunRecoil = std::max(0.0f, gunRecoil - deltaTime3D * 1.7f);
+                muzzleFlashTime = std::max(0.0f, muzzleFlashTime - deltaTime3D);
+            }
 
 			// exit animation
 
@@ -818,7 +866,7 @@ int main()
 				}
 			}
 
-			if (roomTransition == RoomTransition::None)
+			if (roomTransition == RoomTransition::None && !dimensionActive)
 			{
 				// shooting
 
@@ -1026,7 +1074,7 @@ int main()
 			glUniform1f(innerRadius3DLoc, 2.5f);
 			glUniform1f(outerRadius3DLoc, 6.0f);
 			glUniform1f(lightFactor3DLoc, lightFactor3D);
-			glUniform1f(time3DLoc, static_cast<float>(glfwGetTime()));
+			glUniform1f(time3DLoc, dimensionActive ? frozenSceneTime : static_cast<float>(glfwGetTime()));
 
 			// floor draw
 
@@ -1371,6 +1419,8 @@ int main()
 
 			playGameAudioEvents();
 
+			dimensionEffect.present(dimensionActive, game.GetTransitionDistortionStrength(), game.GetTransitionEyeScale(), game.GetTransitionEyeOpenAmount(), game.GetTransitionIrisRadius(), static_cast<float>(glfwGetTime()));
+
 			glfwSwapBuffers(window);
 			continue;
 		}
@@ -1419,152 +1469,153 @@ int main()
 		glActiveTexture(GL_TEXTURE0);
 		glUniform1i(useTextureLocation, 1);
 
-		double currentTime = glfwGetTime();
-		float deltaTime = static_cast<float>(currentTime - lastTime);
-		lastTime = currentTime;
+		float deltaTime = frameDt;
 
-		float dx = 0.0f;
-		float dy = 0.0f;
-		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
-		{
-			dy -= 1.0f;
-		}
-		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
-		{
-			dy += 1.0f;
-		}
-		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
-		{
-			dx -= 1.0f;
-		}
-		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
-		{
-			dx += 1.0f;
-		}
-
-		float speed = 4.0f;
-		if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
-		{
-			speed *= 1.5f;
-		}
-		game.setSpeed(speed);
-
-		float length = std::sqrt(dx * dx + dy * dy);
-		if (length > 0.0f)
-		{
-			dx /= length;
-			dy /= length;
-		}
-
-		bool collectedKey = false;
-		if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS)
-		{
-			if (!game.keyCollected())
+        if (!dimensionActive)
+        {
+			float dx = 0.0f;
+			float dy = 0.0f;
+			if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
 			{
-				if (game.CollectKey())
-				{
-					dx = 0;
-					dy = 0;
-					collectedKey = true;
+				dy -= 1.0f;
+			}
+			if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+			{
+				dy += 1.0f;
+			}
+			if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+			{
+				dx -= 1.0f;
+			}
+			if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+			{
+				dx += 1.0f;
+			}
 
-					key.play();
-					gate.play();
+			float speed = 4.0f;
+			if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+			{
+				speed *= 1.5f;
+			}
+			game.setSpeed(speed);
+
+			float length = std::sqrt(dx * dx + dy * dy);
+			if (length > 0.0f)
+			{
+				dx /= length;
+				dy /= length;
+			}
+
+			bool collectedKey = false;
+			if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS)
+			{
+				if (!game.keyCollected())
+				{
+					if (game.CollectKey())
+					{
+						dx = 0;
+						dy = 0;
+						collectedKey = true;
+
+						key.play();
+						gate.play();
+					}
 				}
 			}
-		}
-		if (game.getPlayer().getAnimator().getState() == AnimationState::Grab || game.getPlayer().getAnimator().getState() == AnimationState::Attack)
-		{
-			dx = 0;
-			dy = 0;
-		}
-
-		shotCooldown -= deltaTime;
-		bool leftPressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
-		bool newClick = leftPressed && !wasLeftPressed;
-		wasLeftPressed = leftPressed;
-		bool justShot = false;
-		if (newClick && shotCooldown <= 0.0f)
-		{
-			if (game.getPlayer().getAnimator().getState() != AnimationState::Grab && game.getPlayer().getAnimator().getState() != AnimationState::Attack)
+			if (game.getPlayer().getAnimator().getState() == AnimationState::Grab || game.getPlayer().getAnimator().getState() == AnimationState::Attack)
 			{
-				game.Shoot();
-				shot.play();
-
-				shotCooldown = shotInterval;
-				justShot = true;
+				dx = 0;
+				dy = 0;
 			}
-		}
 
-		float newX = game.getPlayer().getX() + dx * game.getPlayer().getSpeed() * deltaTime;
-		float newY = game.getPlayer().getY() + dy * game.getPlayer().getSpeed() * deltaTime;
-		bool exited = game.PlayerCollision(newX, newY);
-		if (exited)
-		{
-			reloadRoomTextures();
-		}
-		else
-		{
-			game.getPlayer().Move(newX, newY);
-		}
+			shotCooldown -= deltaTime;
+			bool leftPressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+			bool newClick = leftPressed && !wasLeftPressed;
+			wasLeftPressed = leftPressed;
+			bool justShot = false;
+			if (newClick && shotCooldown <= 0.0f)
+			{
+				if (game.getPlayer().getAnimator().getState() != AnimationState::Grab && game.getPlayer().getAnimator().getState() != AnimationState::Attack)
+				{
+					game.Shoot();
+					shot.play();
 
-		game.UpdateEnemies(deltaTime);
-		if (game.getPlayer().getHealth() <= 0)
-		{
-			gameOver = true;
-			gameOverTime = glfwGetTime();
+					shotCooldown = shotInterval;
+					justShot = true;
+				}
+			}
 
-			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-			glClear(GL_COLOR_BUFFER_BIT);
+			float newX = game.getPlayer().getX() + dx * game.getPlayer().getSpeed() * deltaTime;
+			float newY = game.getPlayer().getY() + dy * game.getPlayer().getSpeed() * deltaTime;
+			bool exited = game.PlayerCollision(newX, newY);
+			if (exited)
+			{
+				reloadRoomTextures();
+			}
+			else
+			{
+				game.getPlayer().Move(newX, newY);
+			}
 
-			glfwSwapBuffers(window);
-			continue;
-		}
-		game.UpdateBullets(deltaTime);
+			game.UpdateEnemies(deltaTime);
+			if (game.getPlayer().getHealth() <= 0)
+			{
+				gameOver = true;
+				gameOverTime = glfwGetTime();
 
-		bool moving = (dx != 0 || dy != 0);
-		if (moving)
-		{
-			game.getPlayer().setRotation(std::atan2(-dy, dx));
-		}
-		bool running = (speed == 4.0f * 1.5f);
-		AnimationState state;
-		AnimationState exitDoorsState;
-		if (game.keyCollected())
-		{
-			exitDoorsState = AnimationState::Idle;
-		}
-		else
-		{
-			exitDoorsState = AnimationState::Run;
-		}
-		if (collectedKey)
-		{
-			state = AnimationState::Grab;
-			exitDoorsState = AnimationState::Grab;
-		}
-		else if (justShot)
-		{
-			state = AnimationState::Attack;
-		}
-		else if (!moving)
-		{
-			state = AnimationState::Idle;
-		}
-		else if (running)
-		{
-			state = AnimationState::Run;
-		}
-		else
-		{
-			state = AnimationState::Walk;
-		}
+				glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+				glClear(GL_COLOR_BUFFER_BIT);
 
-		game.getPlayer().getAnimator().update(state, deltaTime);
-		game.getKey().getAnimator().update(AnimationState::Run, deltaTime);
-		for (ExitDoor& exitDoor : game.getExitDoorObjects())
-		{
-			exitDoor.getAnimator().update(exitDoorsState, deltaTime);
-		}
+				glfwSwapBuffers(window);
+				continue;
+			}
+			game.UpdateBullets(deltaTime);
+
+			bool moving = (dx != 0 || dy != 0);
+			if (moving)
+			{
+				game.getPlayer().setRotation(std::atan2(-dy, dx));
+			}
+			bool running = (speed == 4.0f * 1.5f);
+			AnimationState state;
+			AnimationState exitDoorsState;
+			if (game.keyCollected())
+			{
+				exitDoorsState = AnimationState::Idle;
+			}
+			else
+			{
+				exitDoorsState = AnimationState::Run;
+			}
+			if (collectedKey)
+			{
+				state = AnimationState::Grab;
+				exitDoorsState = AnimationState::Grab;
+			}
+			else if (justShot)
+			{
+				state = AnimationState::Attack;
+			}
+			else if (!moving)
+			{
+				state = AnimationState::Idle;
+			}
+			else if (running)
+			{
+				state = AnimationState::Run;
+			}
+			else
+			{
+				state = AnimationState::Walk;
+			}
+
+			game.getPlayer().getAnimator().update(state, deltaTime);
+			game.getKey().getAnimator().update(AnimationState::Run, deltaTime);
+			for (ExitDoor& exitDoor : game.getExitDoorObjects())
+			{
+				exitDoor.getAnimator().update(exitDoorsState, deltaTime);
+			}
+        }
 
 		glBindTexture(GL_TEXTURE_2D, floorTexture);
 		drawRect(0, 0, roomWidth, roomHeight, roomWidth, roomHeight, offsetLocation, scaleLocation, colorLocation, 0.5f, 0.5f, 0.5f);
@@ -1661,11 +1712,13 @@ int main()
 		glUniform2f(lightRoomSizeLocation, roomWidth, roomHeight);
 		glUniform1f(lightInnerRadiusLocation, 2.5f);
 		glUniform1f(lightOuterRadiusLocation, 6.0f);
-		glUniform1f(lightTimeLocation, static_cast<float>(glfwGetTime()));
+		glUniform1f(lightTimeLocation, dimensionActive ? frozenSceneTime : static_cast<float>(glfwGetTime()));
 
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 
 		playGameAudioEvents();
+
+        dimensionEffect.present(dimensionActive, game.GetTransitionDistortionStrength(), game.GetTransitionEyeScale(), game.GetTransitionEyeOpenAmount(), game.GetTransitionIrisRadius(), static_cast<float>(glfwGetTime()));
 
 		glfwSwapBuffers(window);
 	}
@@ -1702,6 +1755,7 @@ int main()
 	glDeleteVertexArrays(1, &wallVAO);
 	glDeleteBuffers(1, &wallVBO);
 	glDeleteBuffers(1, &wallEBO);
+	dimensionEffect.destroy();
 	gunModel.destroy();
 	glDeleteTextures(1, &gunTexture);
 	glDeleteTextures(1, &muzzleTexture);

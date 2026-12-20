@@ -21,6 +21,36 @@ struct BulletImpact
 	glm::vec3 normal;
 };
 
+enum class DimensionTransitionPhase
+{
+	None,
+	Distortion,
+	EyeClosed,
+	EyeOpening,
+	IrisZoom
+};
+
+struct DimensionTransition
+{
+	bool active = false;
+
+	bool from3D = false;
+	bool to3D = false;
+
+	DimensionTransitionPhase phase = DimensionTransitionPhase::None;
+
+	float timer = 0.0f;
+	float phaseTimer = 0.0f;
+
+	float distortionDuration = 2.2f;
+	float eyeClosedDuration = 1.5f;
+	float eyeOpeningDuration = 1.1f;
+	float irisZoomDuration = 1.4f;
+
+	bool distortionSoundPlayed = false;
+	bool eyeSoundPlayed = false;
+};
+
 class Game
 {
 private:
@@ -47,6 +77,10 @@ private:
 	Image m_floorTexture;
 	Image m_doorTexture;
 	std::vector<Image> m_wallTextures;
+
+	DimensionTransition m_dimensionTransition;
+	float m_dimensionSwitchTimer = 0.0f;
+	float m_dimensionSwitchInterval = 18.0f;
 
 	int getRndInt(int min, int max);
 	void getDoorPosition(int& x, int& y);
@@ -144,4 +178,13 @@ public:
 	{
 		m_player.setSpeed(speed);
 	}
+
+	void StartDimensionTransition(bool currentIs3D, bool targetIs3D);
+	void UpdateDimensionTransition(float deltaTime, bool& is3D);
+	bool IsDimensionTransitionActive() const;
+
+	float GetTransitionDistortionStrength() const;
+	float GetTransitionEyeScale() const;
+	float GetTransitionEyeOpenAmount() const;
+	float GetTransitionIrisRadius() const;
 };

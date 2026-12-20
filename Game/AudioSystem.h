@@ -10,7 +10,9 @@ enum class AudioEvent
     EnemyAlert,
     EnemySwing,
     PlayerHit,
-    EnemyDeath
+    EnemyDeath,
+    TransitionDistortion,
+    TransitionEye
 };
 
 class AudioSystem
