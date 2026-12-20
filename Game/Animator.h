@@ -16,6 +16,7 @@ class Animator
 {
 private:
 	std::array<int, 6> m_frameCounts = { 5, 5, 5, 5, 5, 5 };
+	float m_attackFrameDuration = 0.1f;
 	int m_currentFrame = 0;
 	float m_elapsedTime = 0.0f;
 	AnimationState m_state = AnimationState::Idle;
@@ -31,9 +32,8 @@ private:
 		case AnimationState::Run:
 			return 0.1f;
 		case AnimationState::Grab:
-			return 0.1f;
 		case AnimationState::Attack:
-			return 0.1f;
+			return m_attackFrameDuration;
 		case AnimationState::Death:
 			return 0.15f;
 		default:
@@ -46,7 +46,7 @@ public:
 	{
 		m_frameCounts.fill(frameCount);
 	}
-	Animator(std::array<int, 6> frameCounts) : m_frameCounts(frameCounts) {};
+	Animator(std::array<int, 6> frameCounts, float attackFrameDuration = 0.1f) : m_frameCounts(frameCounts), m_attackFrameDuration(attackFrameDuration) {}
 
 	void update(AnimationState state, float deltaTime);
 

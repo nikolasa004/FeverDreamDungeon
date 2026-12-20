@@ -14,6 +14,7 @@
 #include "Game.h"
 #include "AudioSystem.h"
 #include "AudioSource.h"
+#include "Model3D.h"
 
 void drawRect(float x, float y, float rectWidth, float rectHeight, float roomWidth, float roomHeight, GLint offsetLocation, GLint scaleLocation, GLint colorLocation, float r, float g, float b)
 {
@@ -192,6 +193,7 @@ int main()
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
 	glfwSetKeyCallback(window, keyboardCallback);
+	glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
 
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
@@ -350,6 +352,7 @@ int main()
 	GLint outerRadius3DLoc = glGetUniformLocation(shaderProgram3D, "uOuterRadius");
 	GLint lightFactor3DLoc = glGetUniformLocation(shaderProgram3D, "uLightFactor");
 	GLint time3DLoc = glGetUniformLocation(shaderProgram3D, "uTime");
+	GLint color3DLoc = glGetUniformLocation(shaderProgram3D, "uColor");
 
 	float roomWidth=32;
 	float roomHeight=18;
@@ -511,8 +514,37 @@ int main()
 			enemyTextures[i].push_back(uploadTexture(game.getEnemyFrame(enemyStates[i], j)));
 		}
 	}
+	std::array<std::vector<GLuint>, 6> enemyTextures3D{};
+	const std::array<int, 6> enemyFrameCounts3D = {0, 0, 10, 16, 16, 14};
+	for (int i = 2; i < 6; ++i)
+	{
+		AnimationState state = static_cast<AnimationState>(i);
+		for (int j = 0; j < enemyFrameCounts3D[i]; ++j)
+		{
+			const Image& frame = game.getEnemyFrame3D(state, j);
+			enemyTextures3D[i].push_back(uploadTexture(frame));
+		}
+	}
 
 	GLuint wallTexture3D = uploadRepeatingTexture(game.get3DWallTexture());
+
+	// gun
+
+	Model3D gunModel;
+	bool gunLoaded = gunModel.load("resources/models/glock/glock.obj");
+
+	GLuint gunTexture = 0;
+	if (gunLoaded)
+	{
+		std::string texturePath = "resources/models/glock/glock.png";
+
+		Image gunImage(texturePath);
+		gunTexture = uploadTexture(gunImage);
+	}
+	std::string muzzlePath = "resources/effects/muzzle_01.png";
+	Image muzzleImage(muzzlePath);
+	GLuint muzzleTexture = uploadTexture(muzzleImage);
+
 	auto drawDoor3D = [&](int tileX, int tileY, float openingProgress)
 	{
 		const float doorHeight = 3.0f;
@@ -612,6 +644,63 @@ int main()
 	float lightFactor3D = 1.0f;
 	float pendingExitX = 0.0f;
 	float pendingExitY = 0.0f;
+	float aimBlend = 0.0f;
+	float gunRecoil = 0.0f;
+	float muzzleFlashTime = 0.0f;
+	std::mt19937 gunRandom(std::random_device{}());
+	auto makeGunMatrix = [&]()
+	{
+		glm::vec3 normalPos(0.25f, -0.30f, -0.60f);
+		glm::vec3 aimPos(0.0f, -0.29f, -0.69f);
+		glm::vec3 position = glm::mix(normalPos, aimPos, aimBlend);
+
+		position.y += gunRecoil * 0.12f;
+		position.z += gunRecoil * 0.24f;
+
+		glm::mat4 matrix(1.0f);
+		matrix = glm::translate(matrix, position);
+		matrix = glm::rotate(matrix, gunRecoil * 0.30f, glm::vec3(1.0f, 0.0f, 0.0f));
+		matrix = glm::rotate(matrix, glm::radians(3.0f * aimBlend), glm::vec3(1.0f, 0.0f, 0.0f));
+		matrix = glm::rotate(matrix, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		matrix = glm::scale(matrix, glm::vec3(gunModel.getScale()));
+		matrix = glm::translate(matrix, -gunModel.getCenter());
+
+		return matrix;
+	};
+	auto playGameAudioEvents = [&]()
+	{
+		for (AudioEvent event : game.getAudioEvents())
+		{
+			switch (event)
+			{
+			case AudioEvent::EnemyHit:
+				audio.playOneShot("resources/audio/enemy_hit.wav");
+				break;
+
+			case AudioEvent::WallHit:
+				audio.playOneShot("resources/audio/wall_hit.wav");
+				break;
+
+			case AudioEvent::EnemyAlert:
+				audio.playOneShot("resources/audio/enemy_alert.wav");
+				break;
+
+			case AudioEvent::EnemySwing:
+				audio.playOneShot("resources/audio/enemy_swing.wav");
+				break;
+
+			case AudioEvent::PlayerHit:
+				audio.playOneShot("resources/audio/player_hit.wav");
+				break;
+
+			case AudioEvent::EnemyDeath:
+				audio.playOneShot("resources/audio/enemy_death.wav");
+				break;
+			}
+		}
+
+		game.clearAudioEvents();
+	};
 	while (!glfwWindowShouldClose(window))
 	{
 		glfwPollEvents();
@@ -635,7 +724,7 @@ int main()
 			}
 			else
 			{
-				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
 			}
 		}
 
@@ -671,6 +760,14 @@ int main()
 			{
 				deltaTime3D = 0.05f;
 			}
+
+			// gun animation
+
+			bool aiming = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+			float aimTarget = (aiming && roomTransition == RoomTransition::None) ? 1.0f : 0.0f;
+			aimBlend += (aimTarget - aimBlend) * std::min(1.0f, deltaTime3D * 12.0f);
+			gunRecoil = std::max(0.0f, gunRecoil - deltaTime3D * 1.7f);
+			muzzleFlashTime = std::max(0.0f, muzzleFlashTime - deltaTime3D);
 
 			// exit animation
 
@@ -723,6 +820,44 @@ int main()
 
 			if (roomTransition == RoomTransition::None)
 			{
+				// shooting
+
+				shotCooldown -= deltaTime3D;
+
+				bool leftPressed3D = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+
+				bool newClick3D = leftPressed3D && !wasLeftPressed;
+				wasLeftPressed = leftPressed3D;
+
+				if (newClick3D && shotCooldown <= 0.0f)
+				{
+					float spread = aiming ? glm::radians(0.2f) : glm::radians(2.0f);
+					std::uniform_real_distribution<float> distribution(-spread, spread);
+
+					float shotYaw = cameraYaw + distribution(gunRandom);
+					float shotPitch = glm::clamp(cameraPitch + distribution(gunRandom), glm::radians(-85.0f), glm::radians(85.0f));
+
+					glm::vec3 cameraPos(game.getPlayer().getX(), 1.6f, game.getPlayer().getY());
+					glm::vec3 cameraDirection(std::cos(cameraPitch) * std::cos(cameraYaw), std::sin(cameraPitch), -std::cos(cameraPitch) * std::sin(cameraYaw));
+					glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraDirection, glm::vec3(0.0f, 1.0f, 0.0f));
+
+					glm::vec3 muzzleCamera = glm::vec3(makeGunMatrix() * glm::vec4(1.913f, 1.04f, 0.0f, 1.0f));
+					glm::vec3 muzzleWorld = glm::vec3(glm::inverse(view) * glm::vec4(muzzleCamera, 1.0f));
+
+					glm::vec3 aimDirection(std::cos(shotPitch) * std::cos(shotYaw), std::sin(shotPitch), -std::cos(shotPitch) * std::sin(shotYaw));
+					glm::vec3 target = cameraPos + aimDirection * 18.0f;
+					glm::vec3 bulletDirection = glm::normalize(target - muzzleWorld);
+
+					game.Shoot3D(muzzleWorld, bulletDirection);
+					shot.play();
+
+					shotCooldown = shotInterval;
+					gunRecoil = 0.13f;
+					muzzleFlashTime = 0.07f;
+				}
+
+				game.UpdateBullets(deltaTime3D);
+
 				// key
 
 				bool justCollectedKey3D = false;
@@ -776,9 +911,18 @@ int main()
 				}
 
 				float speed = 4.0f;
-				if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+				if (aiming)
 				{
-					speed *= 1.5f;
+					speed = 2.2f;
+				}
+				else if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+				{
+					speed = 6.0f;
+				}
+
+				if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS && glfwGetKey(window, GLFW_KEY_W) != GLFW_PRESS)
+				{
+					speed *= 0.8f;
 				}
 
 				float newX = game.getPlayer().getX() + movement.x * speed * deltaTime3D;
@@ -833,6 +977,28 @@ int main()
 					game.PlayerCollision(newX, newY);
 					game.getPlayer().Move(newX, newY);
 				}
+
+				// enemies
+
+				game.UpdateEnemies(deltaTime3D, true);
+
+				// end screen
+
+				if (game.getPlayer().getHealth() <= 0)
+				{
+					gameOver = true;
+					gameOverTime = glfwGetTime();
+
+					preview3D = false;
+					glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
+					playGameAudioEvents();
+
+					glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+					glClear(GL_COLOR_BUFFER_BIT);
+
+					glfwSwapBuffers(window);
+					continue;
+				}
 			}
 
 			glEnable(GL_DEPTH_TEST);
@@ -847,8 +1013,8 @@ int main()
 			glm::vec3 cameraPos(game.getPlayer().getX(), 1.6f, game.getPlayer().getY());
 			glm::vec3 cameraDirection(std::cos(cameraPitch) * std::cos(cameraYaw), std::sin(cameraPitch), -std::cos(cameraPitch) * std::sin(cameraYaw));
 			glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraDirection, glm::vec3(0.0f, 1.0f, 0.0f));
-
-			glm::mat4 projection = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / height, 0.1f, 100.0f);
+			float fov = glm::mix(70.0f, 55.0f, aimBlend);
+			glm::mat4 projection = glm::perspective(glm::radians(fov), static_cast<float>(width) / height, 0.1f, 100.0f);
 
 			glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(model));
 			glUniformMatrix4fv(view3DLoc, 1, GL_FALSE, glm::value_ptr(view));
@@ -927,61 +1093,283 @@ int main()
 				glBindTexture(GL_TEXTURE_2D, wallTexture3D);
 
 				glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+			}
 
-				// doors draw
+			// doors draw
 
-				Tile entrance = game.getEntranceDoor();
-				drawDoor3D(entrance.getX(), entrance.getY(), 0.0f);
+			Tile entrance = game.getEntranceDoor();
+			drawDoor3D(entrance.getX(), entrance.getY(), 0.0f);
 
-				for (ExitDoor& door : game.getExitDoorObjects())
+			for (ExitDoor& door : game.getExitDoorObjects())
+			{
+				Animator& animator = door.getAnimator();
+				float progress = 0.0f;
+				if (animator.getState() == AnimationState::Idle)
 				{
-					Animator& animator = door.getAnimator();
-					float progress = 0.0f;
-					if (animator.getState() == AnimationState::Idle)
-					{
-						progress = 1.0f;
-					}
-					else if (animator.getState() == AnimationState::Grab)
-					{
-						progress = animator.getCurrentFrame() / 4.0f;
-					}
-
-					drawDoor3D(door.getX(), door.getY(), progress);
+					progress = 1.0f;
+				}
+				else if (animator.getState() == AnimationState::Grab)
+				{
+					progress = animator.getCurrentFrame() / 4.0f;
 				}
 
-				// key draw
-				if (!game.keyCollected())
+				drawDoor3D(door.getX(), door.getY(), progress);
+			}
+
+			// key draw
+			if (!game.keyCollected())
+			{
+				float keyX = game.getKey().getX() + 0.5f;
+				float keyZ = game.getKey().getY() + 0.5f;
+
+				glm::vec3 center(keyX, 1.0f, keyZ);
+				glm::vec3 right(std::sin(cameraYaw), 0.0f, std::cos(cameraYaw));
+				glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+				float halfSize = 0.4f;
+
+				glm::vec3 bottomLeft = center - right * halfSize - up * halfSize;
+				glm::vec3 bottomRight = center + right * halfSize - up * halfSize;
+				glm::vec3 topRight = center + right * halfSize + up * halfSize;
+				glm::vec3 topLeft = center - right * halfSize + up * halfSize;
+
+				std::array<float, 20> vertices =
 				{
-					float keyX = game.getKey().getX() + 0.5f;
-					float keyZ = game.getKey().getY() + 0.5f;
+					bottomLeft.x,  bottomLeft.y,  bottomLeft.z,  0.0f, 1.0f,
+					bottomRight.x, bottomRight.y, bottomRight.z, 1.0f, 1.0f,
+					topRight.x,    topRight.y,    topRight.z,    1.0f, 0.0f,
+					topLeft.x,     topLeft.y,     topLeft.z,     0.0f, 0.0f
+				};
 
-					glm::vec3 center(keyX, 1.0f, keyZ);
-					glm::vec3 right(std::sin(cameraYaw), 0.0f, std::cos(cameraYaw));
-					glm::vec3 up(0.0f, 1.0f, 0.0f);
+				int frame = game.getKey().getAnimator().getCurrentFrame();
 
-					float halfSize = 0.4f;
+				draw3DQuad(vertices, keyTextures[frame]);
+			}
 
-					glm::vec3 bottomLeft = center - right * halfSize - up * halfSize;
-					glm::vec3 bottomRight = center + right * halfSize - up * halfSize;
-					glm::vec3 topRight = center + right * halfSize + up * halfSize;
-					glm::vec3 topLeft = center - right * halfSize + up * halfSize;
+			// enemy draw
+
+			glUseProgram(shaderProgram3D);
+
+			glm::mat4 enemyModel(1.0f);
+
+			glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(enemyModel));
+			glUniform1i(useTexture3DLoc, 1);
+			glActiveTexture(GL_TEXTURE0);
+
+			const float enemyWidth3D = 2.5f;
+			const float enemyHeight3D = 3.2f;
+
+			const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+
+			for (Enemy& enemy : game.getEnemies())
+			{
+				const Animator& animator = enemy.getAnimator();
+				AnimationState state = animator.getState();
+				int stateIndex = static_cast<int>(state);
+				int frameIndex = animator.getCurrentFrame();
+
+				if (state == AnimationState::Idle || state == AnimationState::Walk)
+				{
+					stateIndex = static_cast<int>(AnimationState::Run);
+					frameIndex = 0;
+				}
+
+				const auto& frames = enemyTextures3D[stateIndex];
+
+				if (frames.empty())
+					continue;
+
+				if (frameIndex < 0 || frameIndex >= static_cast<int>(frames.size()))
+				{
+					frameIndex = 0;
+				}
+
+				GLuint enemyTexture = frames[frameIndex];
+				glm::vec3 center(enemy.getX(), enemyHeight3D * 0.5f, enemy.getY());
+
+				glm::vec3 toCamera(cameraPos.x - center.x, 0.0f, cameraPos.z - center.z);
+				glm::vec3 right;
+
+				if (glm::dot(toCamera, toCamera) > 0.00001f)
+				{
+					right = glm::normalize(glm::cross(worldUp, toCamera));
+				}
+				else
+				{
+					right = glm::vec3(std::sin(cameraYaw), 0.0f, std::cos(cameraYaw));
+				}
+
+				float halfWidth = enemyWidth3D * 0.5f;
+				float halfHeight = enemyHeight3D * 0.5f;
+
+				glm::vec3 a = center - right * halfWidth - worldUp * halfHeight;
+				glm::vec3 b = center + right * halfWidth - worldUp * halfHeight;
+				glm::vec3 c = center + right * halfWidth + worldUp * halfHeight;
+				glm::vec3 d = center - right * halfWidth + worldUp * halfHeight;
+
+				std::array<float, 20> vertices =
+				{
+					a.x, a.y, a.z, 0.0f, 1.0f,
+					b.x, b.y, b.z, 1.0f, 1.0f,
+					c.x, c.y, c.z, 1.0f, 0.0f,
+					d.x, d.y, d.z, 0.0f, 0.0f
+				};
+
+				draw3DQuad(vertices, enemyTexture);
+			}
+
+			// bullet impact draw
+
+			glUniform1i(useTexture3DLoc, 0);
+
+			for (const BulletImpact& impact : game.getImpacts())
+			{
+				glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+				glm::vec3 right;
+				glm::vec3 vertical;
+
+				if (impact.normal.y > 0.5f)
+				{
+					right = glm::vec3(1.0f, 0.0f, 0.0f);
+					vertical = glm::vec3(0.0f, 0.0f, -1.0f);
+				}
+				else
+				{
+					right = glm::normalize(glm::cross(up, impact.normal));
+					vertical = up;
+				}
+
+				for (int layer = 0; layer < 2; ++layer)
+				{
+					float size = layer == 0 ? 0.065f : 0.035f;
+					float offset = layer == 0 ? 0.025f : 0.029f;
+
+					glm::vec3 center = impact.position + impact.normal * offset;
+
+					glm::vec3 a = center - right * size - vertical * size;
+					glm::vec3 b = center + right * size - vertical * size;
+					glm::vec3 c = center + right * size + vertical * size;
+					glm::vec3 d = center - right * size + vertical * size;
 
 					std::array<float, 20> vertices =
 					{
-						bottomLeft.x,  bottomLeft.y,  bottomLeft.z,  0.0f, 1.0f,
-						bottomRight.x, bottomRight.y, bottomRight.z, 1.0f, 1.0f,
-						topRight.x,    topRight.y,    topRight.z,    1.0f, 0.0f,
-						topLeft.x,     topLeft.y,     topLeft.z,     0.0f, 0.0f
+						a.x, a.y, a.z, 0.0f, 1.0f,
+						b.x, b.y, b.z, 1.0f, 1.0f,
+						c.x, c.y, c.z, 1.0f, 0.0f,
+						d.x, d.y, d.z, 0.0f, 0.0f
 					};
 
-					int frame = game.getKey().getAnimator().getCurrentFrame();
+					float color = layer == 0 ? 0.22f : 0.025f;
+					glUniform3f(color3DLoc, color, color, color);
 
-					draw3DQuad(vertices, keyTextures[frame]);
+					draw3DQuad(vertices, 0);
 				}
+			}
+
+			glUniform1i(useTexture3DLoc, 1);
+
+			// bullets draw
+
+			glUniform1i(useTexture3DLoc, 0);
+			glUniform3f(color3DLoc, 0.95f, 0.75f, 0.35f);
+
+			glm::vec3 cameraRight = glm::normalize(glm::cross(cameraDirection, glm::vec3(0.0f, 1.0f, 0.0f)));
+
+			for (const Bullet& bullet : game.getBullets())
+			{
+				glm::vec3 center(bullet.x, bullet.height, bullet.y);
+				glm::vec3 direction = glm::normalize(glm::vec3(bullet.dx, bullet.dHeight, bullet.dy));
+
+				glm::vec3 back = center - direction * 0.22f;
+				glm::vec3 front = center + direction * 0.03f;
+
+				glm::vec3 side = cameraRight * 0.008f;
+
+				glm::vec3 a = back - side;
+				glm::vec3 b = back + side;
+				glm::vec3 c = front + side;
+				glm::vec3 d = front - side;
+
+				std::array<float, 20> vertices =
+				{
+					a.x, a.y, a.z, 0.0f, 1.0f,
+					b.x, b.y, b.z, 1.0f, 1.0f,
+					c.x, c.y, c.z, 1.0f, 0.0f,
+					d.x, d.y, d.z, 0.0f, 0.0f
+				};
+
+				draw3DQuad(vertices, 0);
+			}
+
+			glUniform1i(useTexture3DLoc, 1);
+
+			// gun draw
+
+			if (gunLoaded && gunTexture != 0)
+			{
+				glClear(GL_DEPTH_BUFFER_BIT);
+
+				glm::mat4 gunView(1.0f);
+				glm::mat4 gunMatrix = makeGunMatrix();
+				glm::mat4 gunProjection = glm::perspective(glm::radians(glm::mix(70.0f, 67.0f, aimBlend)), static_cast<float>(width) / height, 0.1f, 100.0f);
+
+				glUseProgram(shaderProgram3D);
+				glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(gunMatrix));
+				glUniformMatrix4fv(view3DLoc, 1, GL_FALSE, glm::value_ptr(gunView));
+				glUniformMatrix4fv(projection3DLoc, 1, GL_FALSE, glm::value_ptr(gunProjection));
+				glUniform3f(lightCameraPosLoc, 0.0f, 0.0f, 0.0f);
+				glUniform1f(innerRadius3DLoc, 100.0f);
+				glUniform1f(outerRadius3DLoc, 101.0f);
+				glUniform1f(lightFactor3DLoc, lightFactor3D);
+				glUniform1i(texture3DLoc, 0);
+				glUniform1i(useTexture3DLoc, 1);
+
+				glActiveTexture(GL_TEXTURE0);
+
+				if (muzzleFlashTime > 0.0f && muzzleTexture != 0)
+				{
+					glm::vec3 muzzlePos = glm::vec3(gunMatrix * glm::vec4(1.913f, 1.04f, 0.0f, 1.0f));
+
+					muzzlePos.z -= 0.05f;
+					const float size = 0.16f;
+
+					std::array<float, 20> flashVertices =
+					{
+						muzzlePos.x - size, muzzlePos.y - size,
+						muzzlePos.z, 0.0f, 1.0f,
+
+						muzzlePos.x + size, muzzlePos.y - size,
+						muzzlePos.z, 1.0f, 1.0f,
+
+						muzzlePos.x + size, muzzlePos.y + size,
+						muzzlePos.z, 1.0f, 0.0f,
+
+						muzzlePos.x - size, muzzlePos.y + size,
+						muzzlePos.z, 0.0f, 0.0f
+					};
+
+					glm::mat4 identity(1.0f);
+					glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(identity));
+					glUniform1i(useTexture3DLoc, 1);
+
+					glDisable(GL_DEPTH_TEST);
+					draw3DQuad(flashVertices, muzzleTexture);
+					glEnable(GL_DEPTH_TEST);
+				}
+
+				glUniformMatrix4fv(model3DLoc, 1, GL_FALSE, glm::value_ptr(gunMatrix));
+				glUniform1i(useTexture3DLoc, 1);
+
+				glBindTexture(GL_TEXTURE_2D, gunTexture);
+
+				gunModel.draw();
 			}
 
 			glBindVertexArray(0);
 			glDisable(GL_DEPTH_TEST);
+
+			playGameAudioEvents();
 
 			glfwSwapBuffers(window);
 			continue;
@@ -1277,37 +1665,7 @@ int main()
 
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 
-		for (AudioEvent event : game.getAudioEvents())
-		{
-			switch (event)
-			{
-			case AudioEvent::EnemyHit:
-				audio.playOneShot("resources/audio/enemy_hit.wav");
-				break;
-
-			case AudioEvent::WallHit:
-				audio.playOneShot("resources/audio/wall_hit.wav");
-				break;
-
-			case AudioEvent::EnemyAlert:
-				audio.playOneShot("resources/audio/enemy_alert.wav");
-				break;
-
-			case AudioEvent::EnemySwing:
-				audio.playOneShot("resources/audio/enemy_swing.wav");
-				break;
-
-			case AudioEvent::PlayerHit:
-				audio.playOneShot("resources/audio/player_hit.wav");
-				break;
-
-			case AudioEvent::EnemyDeath:
-				audio.playOneShot("resources/audio/enemy_death.wav");
-				break;
-			}
-		}
-
-		game.clearAudioEvents();
+		playGameAudioEvents();
 
 		glfwSwapBuffers(window);
 	}
@@ -1320,6 +1678,10 @@ int main()
 		glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
 	}
 	for (auto& frames : enemyTextures)
+	{
+		glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
+	}
+	for (auto& frames : enemyTextures3D)
 	{
 		glDeleteTextures(static_cast<GLsizei>(frames.size()), frames.data());
 	}
@@ -1340,6 +1702,9 @@ int main()
 	glDeleteVertexArrays(1, &wallVAO);
 	glDeleteBuffers(1, &wallVBO);
 	glDeleteBuffers(1, &wallEBO);
+	gunModel.destroy();
+	glDeleteTextures(1, &gunTexture);
+	glDeleteTextures(1, &muzzleTexture);
 	glfwDestroyWindow(window);
 	glfwTerminate();
 

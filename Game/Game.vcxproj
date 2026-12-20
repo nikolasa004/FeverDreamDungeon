@@ -148,6 +148,7 @@
     <None Include="light.frag" />
     <None Include="light.vert" />
     <None Include="packages.config" />
+    <None Include="resources\models\glock\glock.mtl" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Animator.cpp" />
@@ -155,6 +156,7 @@
     <ClCompile Include="Game.cpp" />
     <ClCompile Include="Image.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Model3D.cpp" />
     <ClCompile Include="Room.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
   </ItemGroup>
@@ -168,11 +170,15 @@
     <ClInclude Include="Game.h" />
     <ClInclude Include="Image.h" />
     <ClInclude Include="Key.h" />
+    <ClInclude Include="Model3D.h" />
     <ClInclude Include="Player.h" />
     <ClInclude Include="Room.h" />
     <ClInclude Include="Tile.h" />
     <ClInclude Include="TileLibrary.h" />
     <ClInclude Include="Wall.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="resources\models\glock\glock.png" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

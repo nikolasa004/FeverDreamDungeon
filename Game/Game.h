@@ -1,6 +1,9 @@
 #pragma once
 
 #include <random>
+#include <algorithm>
+#include <cmath>
+#include <glm/glm.hpp>
 
 #include "Room.h"
 #include "Player.h"
@@ -11,6 +14,12 @@
 #include "Enemy.h"
 #include "Bullet.h"
 #include "AudioSystem.h"
+
+struct BulletImpact
+{
+	glm::vec3 position;
+	glm::vec3 normal;
+};
 
 class Game
 {
@@ -28,6 +37,7 @@ private:
 	std::vector<Enemy> m_enemies;
 	Key m_key;
 	std::vector<Bullet> m_bullets;
+	std::vector<BulletImpact> m_impacts;
 	std::vector<ExitDoor> m_exitDoors;
 
 	bool m_collectedKey = false;
@@ -49,10 +59,11 @@ public:
 	Game(int width, int height);
 	void PrintRoom();
 	bool PlayerCollision(float& newX, float& newY);
-	void UpdateEnemies(float deltaTime);
+	void UpdateEnemies(float deltaTime, bool is3D = false);
 	void UpdateBullets(float deltaTime);
 	bool CollectKey();
 	void Shoot();
+	void Shoot3D(const glm::vec3& start, const glm::vec3& direction);
 
 	int getLevel()
 	{
@@ -85,6 +96,10 @@ public:
 	std::vector<Bullet>& getBullets()
 	{
 		return m_bullets;
+	}
+	const std::vector<BulletImpact>& getImpacts() const
+	{
+		return m_impacts;
 	}
 	std::vector<ExitDoor>& getExitDoorObjects()
 	{
@@ -121,6 +136,7 @@ public:
 	}
 	const Image& getPlayerFrame(AnimationState state, int frame) const;
 	const Image& getEnemyFrame(AnimationState state, int frame) const;
+	const Image& getEnemyFrame3D(AnimationState state, int frame) const;
 	const Image& getKeyFrame(int frame) const;
 	const Image& getExitDoorFrame(AnimationState state, int frame) const;
 

@@ -21,7 +21,7 @@ private:
 
 public:
 	Enemy() = default;
-	Enemy(float x, float y, int attack, int health, float size, float speed, float rotation) : m_x(x), m_y(y), m_attack(attack), m_health(health), m_size(size), m_speed(speed), m_rotation(rotation), m_animator(std::array<int, 6>{ 1, 16, 10, 16, 16, 14}) {};
+	Enemy(float x, float y, int attack, int health, float size, float speed, float rotation) : m_x(x), m_y(y), m_attack(attack), m_health(health), m_size(size), m_speed(speed), m_rotation(rotation), m_animator(std::array<int, 6>{ 1, 16, 10, 16, 16, 14}, 0.06f) {};
 
 	float getX()
 	{

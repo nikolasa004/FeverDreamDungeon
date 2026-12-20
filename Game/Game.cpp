@@ -42,6 +42,7 @@ void Game::getDoorPosition(int& x, int& y)
 void Game::generateRoom(Tile exitDoor)
 {
 	m_collectedKey = false;
+	m_impacts.clear();
 
 	int x, y;
 	if (exitDoor.getX() == 0 && exitDoor.getY() == 0)
@@ -279,7 +280,7 @@ void Game::setPlayer()
 void Game::setEnemies()
 {
 	int attack = 20;
-	int health = 200;
+	int health = 80;
 	float size = 0.6f;
 	float speed = 0.5f;
 	float rotation = 0.0f;
@@ -469,6 +470,48 @@ const Image& Game::getEnemyFrame(AnimationState state, int frame) const
 	return m_tileLibrary.getTile(animationName, fileName);
 }
 
+const Image& Game::getEnemyFrame3D(AnimationState state, int frame) const
+{
+	std::string folder;
+	std::string fileName;
+
+	switch (state)
+	{
+	case AnimationState::Idle:
+	case AnimationState::Walk:
+		folder = "enemyRun3D";
+		fileName = "enemyRun1";
+		break;
+
+	case AnimationState::Run:
+		folder = "enemyRun3D";
+		fileName = "enemyRun" + std::to_string(frame + 1);
+		break;
+
+	case AnimationState::Grab:
+		folder = "enemyAttackAlt3D";
+		fileName = "enemyAttackAlt" + std::to_string(frame + 1);
+		break;
+
+	case AnimationState::Attack:
+		folder = "enemyAttack3D";
+		fileName = "enemyAttack" + std::to_string(frame + 1);
+		break;
+
+	case AnimationState::Death:
+		folder = "enemyDeath3D";
+		fileName = "enemyDeath" + std::to_string(frame + 1);
+		break;
+
+	default:
+		folder = "enemyRun3D";
+		fileName = "enemyRun1";
+		break;
+	}
+
+	return m_tileLibrary.getTile(folder, fileName);
+}
+
 const Image& Game::getKeyFrame(int frame) const
 {
 	return m_tileLibrary.getTile("key", "key" + std::to_string(frame + 1));
@@ -505,90 +548,113 @@ bool Game::CollectKey()
 	return false;
 }
 
-void Game::UpdateEnemies(float deltaTime)
+void Game::UpdateEnemies(float deltaTime, bool is3D)
 {
-	for (Enemy& enemy : m_enemies)
+	if (deltaTime <= 0.0f)
+		return;
+
+	const float dt = std::min(deltaTime, 0.05f);
+
+	const float walkSpeed = 0.8f;
+	const float runSpeed = 3.5f;
+	const float attackSpeed = 0.65f;
+
+	const float runDistance = 6.0f;
+	const float attackDistance = 1.45f;
+	const float stopDistance = 1.05f;
+	const float hitDistance = 1.75f;
+
+	const float separationRadius = 1.7f;
+	const float separationStrength = 0.75f;
+
+	auto rotateEnemy = [&](Enemy& enemy, float directionX, float directionY)
 	{
+		if (directionX * directionX + directionY * directionY < 0.0001f)
+		{
+			return;
+		}
+
+		float desired = std::atan2(-directionY, directionX) - std::atan2(1.0f, 0.0f);
+		float current = enemy.getRotation();
+		float difference = std::atan2(std::sin(desired - current), std::cos(desired - current));
+		const float turnSpeed = 6.0f;
+		float maxTurn = turnSpeed * dt;
+		difference = std::clamp(difference, -maxTurn, maxTurn);
+
+		enemy.setRotation(current + difference);
+	};
+
+	for (size_t i = 0; i < m_enemies.size(); ++i)
+	{
+		Enemy& enemy = m_enemies[i];
+		Animator& animator = enemy.getAnimator();
+
 		if (enemy.getHealth() <= 0)
 		{
-			enemy.getAnimator().update(AnimationState::Death, deltaTime);
+			animator.update(AnimationState::Death, dt);
 			continue;
 		}
 
 		float dx = m_player.getX() - enemy.getX();
 		float dy = m_player.getY() - enemy.getY();
+
 		float distance = std::sqrt(dx * dx + dy * dy);
 
-		if (distance > 0.0f)
+		float dirX = 1.0f;
+		float dirY = 0.0f;
+
+		if (distance > 0.0001f)
 		{
-			if (enemy.getDx() == std::numeric_limits<float>::infinity() || enemy.getDy() == std::numeric_limits<float>::infinity())
+			dirX = dx / distance;
+			dirY = dy / distance;
+		}
+
+		AnimationState previousState = animator.getState();
+		int previousFrame = animator.getCurrentFrame();
+
+		enemy.setLastState(previousState);
+
+		AnimationState requestedState;
+
+		if (distance > runDistance)
+		{
+			requestedState = AnimationState::Walk;
+		}
+		else if (distance > attackDistance)
+		{
+			requestedState = AnimationState::Run;
+		}
+		else
+		{
+			requestedState = getRndInt(0, 1) ? AnimationState::Grab : AnimationState::Attack;
+		}
+
+		if (previousState == AnimationState::Walk && requestedState == AnimationState::Run)
+		{
+			m_audioEvents.push_back(AudioEvent::EnemyAlert);
+		}
+
+		animator.update(requestedState, dt);
+
+		AnimationState state = animator.getState();
+
+		if (state == AnimationState::Grab || state == AnimationState::Attack)
+		{
+			rotateEnemy(enemy, dirX, dirY);
+
+			int hitFrame = 6;
+			if (is3D)
 			{
-				enemy.setDx(dx);
-				enemy.setDy(dy);
-			}
-			else if (distance > enemy.getSize() * 20)
-			{
-				if (enemy.getX() > 2 && enemy.getY() > 2 && enemy.getX() < m_width - 2 && enemy.getY() < m_height - 2)
-				{
-					dx = enemy.getDx();
-					dy = enemy.getDy();
-				}
-				else
-				{
-					enemy.setDx(dx);
-					enemy.setDy(dy);
-				}
-			}
-			else if (distance > enemy.getSize() * 10)
-			{
-				enemy.setDx(std::numeric_limits<float>::infinity());
-				enemy.setDy(std::numeric_limits<float>::infinity());
+				hitFrame = state == AnimationState::Grab ? 10 : 7;
 			}
 
-			dx /= distance;
-			dy /= distance;
-			enemy.setRotation(std::atan2(-dy, dx) - std::atan2(1, 0));
-			AnimationState lastState = enemy.getAnimator().getState();
-			float lastFrame = enemy.getAnimator().getCurrentFrame();
-			enemy.setLastState(lastState);
-			AnimationState newState;
-
-			if (distance > enemy.getSize() * 10)
+			int currentFrame = animator.getCurrentFrame();
+			if (previousFrame < hitFrame && currentFrame >= hitFrame)
 			{
-				newState = AnimationState::Walk;
-				enemy.setSpeed(0.5f);
-			}
-			else if(distance > enemy.getSize())
-			{
-				if (enemy.getAnimator().getState() == AnimationState::Walk)
+				if (distance <= hitDistance)
 				{
-					m_audioEvents.push_back(AudioEvent::EnemyAlert);
-				}
-				newState = AnimationState::Run;
-				enemy.setSpeed(3.0f);
-			}
-			else
-			{
-				int rndAtk = getRndInt(0, 1);
-				if (rndAtk)
-				{
-					newState = AnimationState::Grab;
-				}
-				else
-				{
-					newState = AnimationState::Attack;
-				}
-				enemy.setSpeed(0.0f);
-			}
-			enemy.getAnimator().update(newState, deltaTime);
-			newState = enemy.getAnimator().getState();
-
-			if ((newState == AnimationState::Grab || newState == AnimationState::Attack) && (enemy.getAnimator().getCurrentFrame() == 6 && lastFrame<6))
-			{
-				if (distance < enemy.getSize()*2)
-				{
-					m_audioEvents.push_back(AudioEvent::PlayerHit);
 					m_player.Damage(enemy.getAttack());
+					m_audioEvents.push_back(AudioEvent::PlayerHit);
 				}
 				else
 				{
@@ -596,11 +662,82 @@ void Game::UpdateEnemies(float deltaTime)
 				}
 			}
 
-			float newX = enemy.getX() + dx * enemy.getSpeed() * deltaTime;
-			float newY = enemy.getY() + dy * enemy.getSpeed() * deltaTime;
+			if (distance > stopDistance)
+			{
+				float step = std::min(attackSpeed * dt, distance - stopDistance);
 
-			enemy.Move(newX, newY);
+				enemy.Move(enemy.getX() + dirX * step, enemy.getY() + dirY * step);
+				enemy.setSpeed(attackSpeed);
+			}
+			else
+			{
+				enemy.setSpeed(0.0f);
+			}
+
+			continue;
 		}
+
+		if (distance <= attackDistance)
+		{
+			enemy.setSpeed(0.0f);
+			rotateEnemy(enemy, dirX, dirY);
+			continue;
+		}
+
+		float sideX = -dirY;
+		float sideY = dirX;
+
+		float sideBias = (static_cast<int>(i % 5) - 2) * 0.12f;
+		float lateral = sideBias;
+
+		for (size_t j = 0; j < m_enemies.size(); ++j)
+		{
+			if (i == j || m_enemies[j].getHealth() <= 0)
+				continue;
+
+			Enemy& other = m_enemies[j];
+
+			float diffX = enemy.getX() - other.getX();
+			float diffY = enemy.getY() - other.getY();
+
+			float otherDistance = std::sqrt(diffX * diffX + diffY * diffY);
+			if (otherDistance < 0.0001f)
+			{
+				lateral += (i < j ? -0.4f : 0.4f);
+				continue;
+			}
+
+			if (otherDistance < separationRadius)
+			{
+				float proximity = 1.0f - otherDistance / separationRadius;
+				float sideComponent =(diffX * sideX + diffY * sideY) / otherDistance;
+				lateral += sideComponent * proximity * separationStrength;
+			}
+		}
+
+		lateral = std::clamp(lateral, -0.65f, 0.65f);
+		float nearFactor = std::clamp((distance - attackDistance) / 1.5f, 0.0f, 1.0f);
+		lateral *= nearFactor;
+
+		float moveX = dirX + sideX * lateral;
+		float moveY = dirY + sideY * lateral;
+
+		float moveLength = std::sqrt(moveX * moveX + moveY * moveY);
+
+		moveX /= moveLength;
+		moveY /= moveLength;
+
+		rotateEnemy(enemy, moveX, moveY);
+
+		float speed = state == AnimationState::Walk ? walkSpeed : runSpeed;
+		enemy.setSpeed(speed);
+
+		float newX = enemy.getX() + moveX * speed * dt;
+		float newY = enemy.getY() + moveY * speed * dt;
+		newX = std::clamp(newX, 0.8f, m_width - 0.8f);
+		newY = std::clamp(newY, 0.8f, m_height - 0.8f);
+
+		enemy.Move(newX, newY);
 	}
 }
 
@@ -617,119 +754,211 @@ void Game::Shoot()
 	m_bullets.push_back(Bullet{ x, y, dx, dy });
 }
 
+void Game::Shoot3D(const glm::vec3& start, const glm::vec3& direction)
+{
+	Bullet bullet;
+
+	bullet.x = start.x;
+	bullet.y = start.z;
+	bullet.height = start.y;
+
+	bullet.dx = direction.x;
+	bullet.dy = direction.z;
+	bullet.dHeight = direction.y;
+
+	bullet.is3D = true;
+
+	m_bullets.push_back(bullet);
+}
+
 void Game::UpdateBullets(float deltaTime)
 {
+	auto addWallImpact = [&](float prevX, float prevY, float prevH, const Bullet& bullet)
+	{
+		glm::vec3 start(prevX, prevH, prevY);
+		glm::vec3 end(bullet.x, bullet.height, bullet.y);
+		glm::vec3 dir = end - start;
+
+		float bestT = 1e9f;
+		glm::vec3 bestPos(0.0f);
+		glm::vec3 bestNormal(0.0f);
+
+		auto tryPlane = [&](float denom, float numer, glm::vec3 normal)
+		{
+			if (std::abs(denom) < 0.00001f)
+				return;
+
+			float t = numer / denom;
+
+			if (t < 0.0f || t >= bestT)
+				return;
+
+			glm::vec3 p = start + dir * t;
+
+			if (p.x < -0.001f || p.x > m_width + 0.001f || p.z < -0.001f || p.z > m_height + 0.001f || p.y < 0.0f || p.y > 12.0f)
+				return;
+
+			bestT = t;
+			bestPos = p;
+			bestNormal = normal;
+		};
+
+		tryPlane(dir.x, 0.0f - start.x, glm::vec3(1.0f, 0.0f, 0.0f));
+		tryPlane(dir.x, static_cast<float>(m_width) - start.x, glm::vec3(-1.0f, 0.0f, 0.0f));
+		tryPlane(dir.z, 0.0f - start.z, glm::vec3(0.0f, 0.0f, 1.0f));
+		tryPlane(dir.z, static_cast<float>(m_height) - start.z, glm::vec3(0.0f, 0.0f, -1.0f));
+
+		if (bestT < 1e9f)
+		{
+			int hitX, hitY;
+
+			if (bestNormal.x > 0.5f)
+				hitX = 0;
+			else if (bestNormal.x < -0.5f)
+				hitX = m_width - 1;
+			else
+				hitX = static_cast<int>(std::floor(bestPos.x));
+
+			if (bestNormal.z > 0.5f)
+				hitY = 0;
+			else if (bestNormal.z < -0.5f)
+				hitY = m_height - 1;
+			else
+				hitY = static_cast<int>(std::floor(bestPos.z));
+
+			hitX = std::max(0, std::min(hitX, m_width - 1));
+			hitY = std::max(0, std::min(hitY, m_height - 1));
+
+			bool isDoor = m_currentRoom[hitY][hitX].getType() == TileType::Door;
+
+			if (isDoor && bestPos.y < 3.0f)
+				return;
+
+			m_impacts.push_back({ bestPos, bestNormal });
+		}
+	};
+
 	for (Bullet& bullet : m_bullets)
 	{
-		bool hit = false;
-		for (Enemy& enemy : m_enemies)
+		int steps = std::max(1, static_cast<int>(std::ceil(bullet.speed * deltaTime / 0.1f)));
+		float stepTime = deltaTime / steps;
+
+		for (int step = 0; step < steps && bullet.alive; ++step)
 		{
-			if (enemy.getHealth() <= 0)
-			{
-				continue;
-			}
-			float dx = bullet.x - enemy.getX();
-			float dy = bullet.y - enemy.getY();
+			float prevX = bullet.x;
+			float prevY = bullet.y;
+			float prevH = bullet.height;
+			bullet.Move(stepTime);
 
-			float radius = bullet.radius + enemy.getSize() / 2.0f;
-
-			if (dx * dx + dy * dy <= radius * radius)
+			if (bullet.distanceTraveled > 40.0f)
 			{
-				enemy.Damage(m_player.getAttack());
-				m_audioEvents.push_back(AudioEvent::EnemyHit);
-				if (enemy.getHealth() <= 0)
-				{
-					m_audioEvents.push_back(AudioEvent::EnemyDeath);
-				}
-				hit = true;
+				bullet.alive = false;
 				break;
 			}
-		}
-		if (hit)
-		{
-			bullet.alive = false;
-			continue;
-		}
 
-		if (bullet.x - bullet.radius < 0)
-		{
-			hit = true;
-		}
-		else if (bullet.y - bullet.radius < 0)
-		{
-			hit = true;
-		}
-		else if (bullet.x + bullet.radius > m_width)
-		{
-			hit = true;
-		}
-		else if (bullet.y + bullet.radius > m_height)
-		{
-			hit = true;
-		}
-		if (hit)
-		{
-			bullet.alive = false;
-			continue;
-		}
-
-
-		float x = std::floor(bullet.x);
-		if (m_collectedKey)
-		{
-			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || (std::floor(m_player.getY()) == m_currentRoom.getEntranceDoor().getY() && x == m_currentRoom.getEntranceDoor().getX()))
+			if (bullet.is3D && prevH > 0.0f && bullet.height <= 0.0f)
 			{
-				hit = true;
+				float t = prevH / (prevH - bullet.height);
+
+				float hitX = prevX + (bullet.x - prevX) * t;
+				float hitY = prevY + (bullet.y - prevY) * t;
+
+				if (hitX >= 0.0f && hitX <= m_width && hitY >= 0.0f && hitY <= m_height)
+				{
+					m_impacts.push_back({glm::vec3(hitX, 0.02f, hitY), glm::vec3(0.0f, 1.0f, 0.0f)});
+
+					bullet.alive = false;
+					m_audioEvents.push_back(AudioEvent::WallHit);
+					break;
+				}
+			}
+
+			if (bullet.x < 0.0f || bullet.y < 0.0f || bullet.x >= m_width || bullet.y >= m_height)
+			{
+				if (bullet.is3D)
+				{
+					addWallImpact(prevX, prevY, prevH, bullet);
+					m_audioEvents.push_back(AudioEvent::WallHit);
+				}
+
+				bullet.alive = false;
+				break;
+			}
+
+			if (bullet.is3D && bullet.height >= 12.0f)
+			{
+				bullet.alive = false;
+				break;
+			}
+
+			int tileX = static_cast<int>(std::floor(bullet.x));
+			int tileY = static_cast<int>(std::floor(bullet.y));
+
+			TileType tileType = m_currentRoom[tileY][tileX].getType();
+			Tile entrance = m_currentRoom.getEntranceDoor();
+
+			bool entranceDoor =tileX == entrance.getX() && tileY == entrance.getY();
+			bool blocked = tileType == TileType::Wall;
+
+			if (!bullet.is3D)
+			{
+				bool blocked = tileType == TileType::Wall;
+
+				if (tileType == TileType::Door)
+				{
+					bool openDoor = m_collectedKey && !entranceDoor;
+
+					if (!openDoor)
+						blocked = true;
+				}
+
+				if (blocked)
+				{
+					bullet.alive = false;
+					m_audioEvents.push_back(AudioEvent::WallHit);
+					break;
+				}
+			}
+
+			for (Enemy& enemy : m_enemies)
+			{
+				if (enemy.getHealth() <= 0)
+					continue;
+
+				if (bullet.is3D && (bullet.height < 0.2f || bullet.height > 3.0f))
+					continue;
+
+				float dx = bullet.x - enemy.getX();
+				float dy = bullet.y - enemy.getY();
+
+				float enemyRadius = enemy.getSize() / 2.0f;
+				if (bullet.is3D)
+					enemyRadius *= 1.5f;
+				float radius = bullet.radius + enemyRadius;
+
+				if (dx * dx + dy * dy <= radius * radius)
+				{
+					enemy.Damage(m_player.getAttack());
+
+					m_audioEvents.push_back(AudioEvent::EnemyHit);
+
+					if (enemy.getHealth() <= 0)
+					{
+						m_audioEvents.push_back(AudioEvent::EnemyDeath);
+					}
+
+					bullet.alive = false;
+					break;
+				}
 			}
 		}
-		else
-		{
-			if (m_currentRoom[m_player.getY()][x].getType() == TileType::Wall || m_currentRoom[m_player.getY()][x].getType() == TileType::Door)
-			{
-				hit = true;
-			}
-		}
-		if (hit)
-		{
-			m_audioEvents.push_back(AudioEvent::WallHit);
-			bullet.alive = false;
-			continue;
-		}
-
-		float y = std::floor(bullet.y);
-		if (m_collectedKey)
-		{
-			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || (y == m_currentRoom.getEntranceDoor().getY() && std::floor(m_player.getX()) == m_currentRoom.getEntranceDoor().getX()))
-			{
-				hit = true;
-			}
-		}
-		else
-		{
-			if (m_currentRoom[y][m_player.getX()].getType() == TileType::Wall || m_currentRoom[y][m_player.getX()].getType() == TileType::Door)
-			{
-				hit = true;
-			}
-		}
-		if (hit)
-		{
-			m_audioEvents.push_back(AudioEvent::WallHit);
-			bullet.alive = false;
-			continue;
-		}
-
-		bullet.Move(deltaTime);
 	}
 
 	for (auto it = m_bullets.begin(); it != m_bullets.end(); )
 	{
 		if (!it->alive)
-		{
 			it = m_bullets.erase(it);
-		}
 		else
-		{
 			++it;
-		}
 	}
 }
