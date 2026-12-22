@@ -348,6 +348,8 @@ int main()
 	GLint lightInnerRadiusLocation = glGetUniformLocation(shaderProgramLight, "uInnerRadius");
 	GLint lightOuterRadiusLocation = glGetUniformLocation(shaderProgramLight, "uOuterRadius");
 	GLint lightTimeLocation = glGetUniformLocation(shaderProgramLight, "uTime");
+	GLint damageFlashLocation = glGetUniformLocation(shaderProgramLight, "uDamageFlash");
+	GLint damageOnlyLocation = glGetUniformLocation(shaderProgramLight, "uDamageOnly");
 
 	GLint model3DLoc = glGetUniformLocation(shaderProgram3D, "uM");
 	GLint view3DLoc = glGetUniformLocation(shaderProgram3D, "uV");
@@ -653,6 +655,8 @@ int main()
 	float aimBlend = 0.0f;
 	float gunRecoil = 0.0f;
 	float muzzleFlashTime = 0.0f;
+	float damageFlash = 0.0f;
+	const float damageFlashDuration = 0.85f;
 	std::mt19937 gunRandom(std::random_device{}());
 	std::mt19937 dimensionRandom(std::random_device{}());
 	std::uniform_real_distribution<float> dimensionDelay(45.0f, 150.0f);
@@ -728,6 +732,8 @@ int main()
         const double frameNow = glfwGetTime();
         const float frameDt = std::clamp(static_cast<float>(frameNow - lastTime), 0.0f, 0.05f);
         lastTime = frameNow;
+
+		damageFlash = std::max(0.0f, damageFlash - frameDt / damageFlashDuration);
 
         if (!gameOver && roomTransition == RoomTransition::None)
         {
@@ -1028,7 +1034,12 @@ int main()
 
 				// enemies
 
+				int previousHealth3D = game.getPlayer().getHealth();
 				game.UpdateEnemies(deltaTime3D, true);
+				if (game.getPlayer().getHealth() < previousHealth3D)
+				{
+					damageFlash = 1.0f;
+				}
 
 				// end screen
 
@@ -1417,6 +1428,24 @@ int main()
 			glBindVertexArray(0);
 			glDisable(GL_DEPTH_TEST);
 
+			if (damageFlash > 0.0f)
+			{
+				glEnable(GL_BLEND);
+
+				glUseProgram(shaderProgramLight);
+				glBindVertexArray(VAO);
+
+				glUniform2f(lightOffsetLocation, -1.0f, -1.0f);
+				glUniform2f(lightScaleLocation, 2.0f, 2.0f);
+
+				glUniform1f(damageFlashLocation, damageFlash);
+				glUniform1i(damageOnlyLocation, 1);
+
+				glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
+
+				glBindVertexArray(0);
+			}
+
 			playGameAudioEvents();
 
 			dimensionEffect.present(dimensionActive, game.GetTransitionDistortionStrength(), game.GetTransitionEyeScale(), game.GetTransitionEyeOpenAmount(), game.GetTransitionIrisRadius(), static_cast<float>(glfwGetTime()));
@@ -1557,7 +1586,13 @@ int main()
 				game.getPlayer().Move(newX, newY);
 			}
 
+			int previousHealth2D = game.getPlayer().getHealth();
 			game.UpdateEnemies(deltaTime);
+			if (game.getPlayer().getHealth() < previousHealth2D)
+			{
+				damageFlash = 1.0f;
+			}
+
 			if (game.getPlayer().getHealth() <= 0)
 			{
 				gameOver = true;
@@ -1713,6 +1748,8 @@ int main()
 		glUniform1f(lightInnerRadiusLocation, 2.5f);
 		glUniform1f(lightOuterRadiusLocation, 6.0f);
 		glUniform1f(lightTimeLocation, dimensionActive ? frozenSceneTime : static_cast<float>(glfwGetTime()));
+		glUniform1f(damageFlashLocation, damageFlash);
+		glUniform1i(damageOnlyLocation, 0);
 
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 
