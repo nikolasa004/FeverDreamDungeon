@@ -101,6 +101,8 @@ StyleCopReport.xml
 *.ilk
 *.meta
 *.obj
+# Keep compiled object files ignored, but include the Glock 3D model.
+!Game/resources/models/glock/glock.obj
 *.idb
 *.iobj
 *.pch
